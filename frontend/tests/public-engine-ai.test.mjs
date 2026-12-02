@@ -103,3 +103,38 @@ test('request retry can reuse an idempotency key rather than dispatching a fresh
   }, async () => 'csrf', () => assert.fail('Should keep the original request key'), key)
   assert.equal(calls[0].requestKey, key)
 })
+
+test('review deadline expires during CSRF and cannot dispatch a late POST', async () => {
+  const item = {id: 17, contentDigest: 'a'.repeat(64)}
+  let calls = 0
+  await assert.rejects(client.submitPublicEngineAIReview(item, 'approved', '', async () => {
+    calls++; return new Response(JSON.stringify({id:17,status:'approved',contentDigest:item.contentDigest}))
+  }, async () => { await new Promise(resolve => setTimeout(resolve, 40)); return 'csrf' }, 5), /Waktu/)
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.equal(calls, 0)
+})
+
+test('exact admin decision readback rejects wrong identity and malformed audit', async () => {
+  const row = {id:17,status:'approved',period:'Q3 2026',contentDigest:'a'.repeat(64),resultDigest:'b'.repeat(64),current:false,
+    review:{decision:'approved',contentDigest:'a'.repeat(64),resultDigest:'b'.repeat(64),notes:'',reviewedAt:'2026-12-02T00:00:00Z'}}
+  assert.equal((await client.fetchPublicEngineAIReview(17, async () => new Response(JSON.stringify({request:row})))).review.decision, 'approved')
+  await assert.rejects(client.fetchPublicEngineAIReview(17, async () => new Response(JSON.stringify({request:{...row,id:18}}))))
+  await assert.rejects(client.fetchPublicEngineAIReview(17, async () => new Response(JSON.stringify({request:{...row,review:{decision:'approved'}}}))))
+})
+
+test('review body timeout stays uncertain after the POST has been sent', async () => {
+  let calls=0
+  await assert.rejects(client.submitPublicEngineAIReview({id:17,contentDigest:'a'.repeat(64)},'approved','',async()=>{
+    calls++;return {ok:true,json:()=>new Promise(()=>{})}
+  },async()=>'csrf',5),error=>error instanceof client.EngineReviewSubmissionError && !error.definiteFailure)
+  assert.equal(calls,1)
+})
+
+test('409 may mean a previous decision is already stored and must retain recovery', async () => {
+  await assert.rejects(client.submitPublicEngineAIReview({id:17,contentDigest:'a'.repeat(64)},'approved','',async()=>new Response('{}',{status:409}),async()=>'csrf'),
+    error=>error instanceof client.EngineReviewSubmissionError && !error.definiteFailure)
+})
+
+test('exact decision GET has a deadline including JSON body consumption', async () => {
+  await assert.rejects(client.fetchPublicEngineAIReview(17,async()=>({ok:true,json:()=>new Promise(()=>{})}),5),/Waktu/)
+})

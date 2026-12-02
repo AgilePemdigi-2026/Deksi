@@ -99,3 +99,31 @@ def admin_review(request, request_id):
         return _json({'code': 'forbidden'}, 403)
     except PublicEngineAIError as error:
         return _json({'code': error.code}, error.status)
+
+
+@require_GET
+def admin_detail(request, request_id):
+    user = request.user
+    if not (user.is_authenticated and user.is_active and user.is_staff
+            and user.has_perm('indicators.review_publicengineairequest')):
+        return _json({'code': 'forbidden'}, 403)
+    row = PublicEngineAIRequest.objects.select_related('review').filter(pk=request_id).first()
+    if row is None:
+        return _json({'code': 'not_found'}, 404)
+    from indicators.public_engine_ai import calculate_snapshot
+    try:
+        fresh = calculate_snapshot(row.period_end.isoformat())
+        current = fresh['inputDigest'] == row.input_digest and fresh['resultDigest'] == row.result_digest
+    except (PublicEngineAIError, ValueError, TypeError):
+        current = False
+    review = getattr(row, 'review', None)
+    # Read the historical decision even when new source data makes the result stale.
+    return _json({'request': {
+        'id': row.pk, 'status': row.status, 'period': row.snapshot['period'],
+        'contentDigest': _review_digest(row), 'resultDigest': row.result_digest, 'current': current,
+        'review': None if review is None else {
+            'decision': review.decision, 'contentDigest': review.content_digest,
+            'resultDigest': review.result_digest, 'notes': review.notes,
+            'reviewedAt': review.reviewed_at.isoformat(),
+        },
+    }})

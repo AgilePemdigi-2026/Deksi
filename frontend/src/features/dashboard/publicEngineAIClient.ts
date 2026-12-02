@@ -5,6 +5,9 @@ const API_BASE = '/api'
 export type PublicEngineAIStatus = 'queued' | 'running' | 'ready' | 'failed' | 'unknown' | 'approved' | 'rejected' | 'stale'
 export type PublicEngineAIRequest = { requestKey: string; status: PublicEngineAIStatus; period: string; resultDigest?: string; metricsBinding?: unknown; narrative?: unknown }
 export type PublicEngineAIReview = { id: number; period: string; resultDigest: string; contentDigest: string; snapshot: unknown; narrative: unknown }
+export type EngineReviewDecision = 'approved' | 'rejected'
+export type EngineReviewReadback = { id: number; period: string; status: PublicEngineAIStatus; contentDigest: string; resultDigest: string; current: boolean;
+  review: { decision: EngineReviewDecision; contentDigest: string; resultDigest: string; notes: string; reviewedAt: string } | null }
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const digestPattern = /^[a-f0-9]{64}$/
 const statuses = new Set<PublicEngineAIStatus>(['queued', 'running', 'ready', 'failed', 'unknown', 'approved', 'rejected', 'stale'])
@@ -70,8 +73,19 @@ export async function getPublicEngineAIRequest(key: string, fetcher: typeof fetc
   return row
 }
 
+async function reviewDeadline<T>(run: (signal: AbortSignal) => Promise<T>, timeoutMs = 15_000): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { controller.abort(); reject(new Error('Waktu pemeriksaan review habis. Hasil belum dapat dipastikan.')) }, timeoutMs)
+  })
+  try { return await Promise.race([run(controller.signal), timeout]) }
+  finally { clearTimeout(timer) }
+}
+
 export async function fetchPublicEngineAIReviews(fetcher: typeof fetch = fetch): Promise<PublicEngineAIReview[]> {
-  const response = await fetcher(`${API_BASE}/admin/public-engine-ai/`, { method: 'GET', credentials: 'include', cache: 'no-store', redirect: 'error' })
+  return reviewDeadline(async signal => {
+  const response = await fetcher(`${API_BASE}/admin/public-engine-ai/`, { method: 'GET', signal, credentials: 'include', cache: 'no-store', redirect: 'error' })
   if (!response.ok) throw new Error(response.status === 401 ? 'Sesi Admin berakhir. Masuk kembali.' : response.status === 403 ? 'Akun tidak memiliki izin review Economic Engine AI.' : 'Daftar review tidak dapat dimuat.')
   const body = object(await response.json().catch(() => null))
   if (!Array.isArray(body?.items)) throw new Error('Respons daftar review tidak valid.')
@@ -81,17 +95,55 @@ export async function fetchPublicEngineAIReviews(fetcher: typeof fetch = fetch):
       typeof row.contentDigest !== 'string' || !digestPattern.test(row.contentDigest) || row.narrative == null) throw new Error('Item review tidak valid.')
     return row as PublicEngineAIReview
   })
+  })
+}
+
+export class EngineReviewSubmissionError extends Error {
+  readonly definiteFailure: boolean
+  constructor(message: string, definiteFailure: boolean) { super(message); this.definiteFailure = definiteFailure }
 }
 
 export async function submitPublicEngineAIReview(item: PublicEngineAIReview, decision: 'approved' | 'rejected', notes: string,
-  fetcher: typeof fetch = fetch, getCsrf: (fetcher: typeof fetch) => Promise<string> = csrf): Promise<void> {
-  if (!Number.isSafeInteger(item.id) || !digestPattern.test(item.contentDigest) || !['approved', 'rejected'].includes(decision) || notes.length > 500) throw new Error('Keputusan atau catatan review tidak valid.')
-  const token = await getCsrf(fetcher)
-  const response = await fetcher(`${API_BASE}/admin/public-engine-ai/${item.id}/review/`, {
-    method: 'POST', credentials: 'include', cache: 'no-store', redirect: 'error',
-    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token }, body: JSON.stringify({ contentDigest: item.contentDigest, decision, notes }),
-  })
-  const body = object(await response.json().catch(() => null))
-  if (!response.ok) throw new Error(response.status === 409 ? 'Snapshot berubah. Muat ulang daftar sebelum memutuskan.' : response.status === 403 ? 'Review ditolak: periksa sesi, izin, atau token keamanan.' : `Keputusan review belum tersimpan (HTTP ${response.status}).`)
-  if (body?.id !== item.id || body.status !== decision || (decision === 'approved' && body.contentDigest !== item.contentDigest) || (decision === 'rejected' && body.contentDigest !== '')) throw new Error('Respons review tidak cocok. Muat ulang daftar untuk memastikan status.')
+  fetcher: typeof fetch = fetch, getCsrf: (fetcher: typeof fetch) => Promise<string> = csrf, timeoutMs = 15_000): Promise<void> {
+  if (!Number.isSafeInteger(item.id) || !digestPattern.test(item.contentDigest) || !['approved', 'rejected'].includes(decision) || notes.length > 500) throw new EngineReviewSubmissionError('Keputusan atau catatan review tidak valid.', true)
+  let dispatched = false
+  try {
+    return await reviewDeadline(async signal => {
+      const scopedFetch: typeof fetch = (url, init) => fetcher(url, { ...init, signal })
+      const token = await getCsrf(scopedFetch)
+      if (signal.aborted) throw new Error('Waktu pemeriksaan review habis.')
+      dispatched = true
+      const response = await fetcher(`${API_BASE}/admin/public-engine-ai/${item.id}/review/`, {
+        method: 'POST', signal, credentials: 'include', cache: 'no-store', redirect: 'error',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token }, body: JSON.stringify({ contentDigest: item.contentDigest, decision, notes }),
+      })
+      if (!response.ok) throw new EngineReviewSubmissionError(response.status === 409 ? 'Snapshot berubah atau sudah diputuskan. Periksa status tersimpan.' : response.status === 403 ? 'Review ditolak: periksa sesi, izin, atau token keamanan.' : `Hasil keputusan belum dapat dipastikan (HTTP ${response.status}).`, [400, 401, 403, 404, 405].includes(response.status))
+      const body = object(await response.json().catch(() => null))
+      if (body?.id !== item.id || body.status !== decision || (decision === 'approved' && body.contentDigest !== item.contentDigest) || (decision === 'rejected' && body.contentDigest !== '')) throw new Error('Respons review tidak cocok. Periksa status tersimpan.')
+    }, timeoutMs)
+  } catch (error) {
+    if (error instanceof EngineReviewSubmissionError) throw error
+    throw new EngineReviewSubmissionError(error instanceof Error ? error.message : 'Hasil keputusan belum dapat dipastikan.', !dispatched)
+  }
+}
+
+export async function fetchPublicEngineAIReview(id: number, fetcher: typeof fetch = fetch, timeoutMs = 15_000): Promise<EngineReviewReadback> {
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Identitas review tidak valid.')
+  return reviewDeadline(async signal => {
+    const response = await fetcher(`${API_BASE}/admin/public-engine-ai/${id}/`, {
+      method: 'GET', signal, credentials: 'include', cache: 'no-store', redirect: 'error',
+    })
+    if (!response.ok) throw new Error(response.status === 403 ? 'Akses pemeriksaan review ditolak.' : 'Keputusan tersimpan belum dapat diperiksa.')
+    const body = object(await response.json().catch(() => null)), row = object(body?.request)
+    const audit = object(row?.review)
+    if (!row || row.id !== id || typeof row.period !== 'string' || typeof row.current !== 'boolean' ||
+        typeof row.status !== 'string' || !statuses.has(row.status as PublicEngineAIStatus) ||
+        typeof row.contentDigest !== 'string' || !digestPattern.test(row.contentDigest) ||
+        typeof row.resultDigest !== 'string' || !digestPattern.test(row.resultDigest) ||
+        !(row.review === null || (audit && ['approved', 'rejected'].includes(String(audit.decision)) &&
+          typeof audit.contentDigest === 'string' && digestPattern.test(audit.contentDigest) &&
+          typeof audit.resultDigest === 'string' && digestPattern.test(audit.resultDigest) &&
+          typeof audit.notes === 'string' && typeof audit.reviewedAt === 'string'))) throw new Error('Respons pemeriksaan review tidak valid.')
+    return row as EngineReviewReadback
+  }, timeoutMs)
 }

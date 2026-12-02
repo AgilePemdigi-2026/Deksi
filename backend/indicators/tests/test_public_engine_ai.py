@@ -114,6 +114,65 @@ class PublicEngineAITests(TransactionTestCase):
         self.client.force_login(staff)
         self.assertEqual(self.client.get('/api/admin/public-engine-ai/').status_code, 403)
 
+    def test_exact_admin_readback_retains_decision_when_inputs_become_stale(self):
+        from indicators.models import PublicEngineAIRequest, PublicEngineAIReview
+        from indicators.public_engine_ai import _review_digest
+        row = PublicEngineAIRequest.objects.create(
+            period_end='2025-03-31', input_digest='b' * 64, result_digest='a' * 64,
+            status='approved', snapshot={'period': 'Q1 2025'}, narrative={'summary': 'synthetic'})
+        digest = _review_digest(row)
+        PublicEngineAIReview.objects.create(request=row, result_digest=row.result_digest,
+            content_digest=digest, decision='approved', notes='synthetic review', reviewed_by=self.admin)
+        self.client.force_login(self.admin)
+        with patch('indicators.public_engine_ai.calculate_snapshot', side_effect=ValueError('unavailable')), \
+             patch('indicators.public_engine_ai.call_provider') as provider:
+            response = self.client.get(f'/api/admin/public-engine-ai/{row.pk}/')
+        self.assertEqual(response.status_code, 200)
+        body = response.json()['request']
+        self.assertEqual(body['id'], row.pk)
+        self.assertEqual(body['contentDigest'], digest)
+        self.assertEqual(body['review']['contentDigest'], digest)
+        self.assertEqual(body['review']['decision'], 'approved')
+        self.assertFalse(body['current'])
+        self.assertEqual(body['review']['notes'], 'synthetic review')
+        self.assertNotIn('reviewedBy', body['review'])
+        self.assertEqual(response['Cache-Control'], 'no-store')
+        provider.assert_not_called()
+
+    def test_exact_readback_permissions_and_nondecision_states(self):
+        from indicators.models import PublicEngineAIRequest
+        row = PublicEngineAIRequest.objects.create(period_end='2025-03-31', input_digest='b' * 64,
+            result_digest='a' * 64, snapshot={'period': 'Q1 2025'}, status='ready')
+        url = f'/api/admin/public-engine-ai/{row.pk}/'
+        self.assertEqual(self.client.get(url).status_code, 403)
+        staff = get_user_model().objects.create_user(username='readback-no-permission', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.admin)
+        with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                'inputDigest': row.input_digest, 'resultDigest': row.result_digest}):
+            body = self.client.get(url).json()['request']
+        self.assertEqual(body['status'], 'ready')
+        self.assertTrue(body['current'])
+        self.assertIsNone(body['review'])
+        self.assertEqual(self.client.get('/api/admin/public-engine-ai/9999999/').status_code, 404)
+        self.assertEqual(self.client.post(url, '{}', content_type='application/json',
+            HTTP_X_CSRFTOKEN=self.csrf).status_code, 405)
+        # A status label alone must not invent an audit record for the consumer.
+        for status in ('approved', 'rejected', 'stale', 'failed', 'unknown'):
+            with self.subTest(status=status):
+                PublicEngineAIRequest.objects.filter(pk=row.pk).update(status=status)
+                body = self.client.get(url).json()['request']
+                self.assertEqual(body['status'], status)
+                self.assertIsNone(body['review'])
+        self.admin.is_staff = False
+        self.admin.save(update_fields=['is_staff'])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.admin.is_staff = True
+        self.admin.is_active = False
+        self.admin.save(update_fields=['is_staff', 'is_active'])
+        self.assertEqual(self.client.get(url).status_code, 403)
+
     @override_settings(DEKSI_PUBLIC_ENGINE_AI_MODEL='gemini-synthetic-test')
     def test_partial_metric_queue_worker_review_and_public_read(self):
         from pathlib import Path

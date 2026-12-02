@@ -66,6 +66,7 @@ urlpatterns = [
     path("public-engine-ai/requests/", public_engine_ai_views.public_request, name="public-engine-ai-request"),
     path("public-engine-ai/requests/<uuid:request_key>/", public_engine_ai_views.public_result, name="public-engine-ai-result"),
     path("admin/public-engine-ai/", public_engine_ai_views.admin_queue, name="admin-public-engine-ai-queue"),
+    path("admin/public-engine-ai/<int:request_id>/", public_engine_ai_views.admin_detail, name="admin-public-engine-ai-detail"),
     path("admin/public-engine-ai/<int:request_id>/review/", public_engine_ai_views.admin_review, name="admin-public-engine-ai-review"),
     path("economic-engine/trade/", economic_engine_views.trade_unavailable, name="economic-engine-trade"),
     path("admin/analysis-results/", candidate_views.analysis_result_list, name="admin-analysis-results"),
