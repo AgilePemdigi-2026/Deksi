@@ -11,6 +11,12 @@ PROMPT_VERSION = 'pdb-plain-id.v2'
 # Read/review compatibility only; generation must still match the current version exactly.
 SUPPORTED_PROMPT_VERSIONS = frozenset({'pdb-plain-id.v1', 'pdb-plain-id.v2'})
 VALIDATOR_VERSION = 'pdb-narrative.v1'
+INVALID_OUTPUT_REASONS = frozenset({
+    'model_mismatch', 'envelope_json', 'envelope_shape', 'incomplete_completion',
+    'message_shape', 'content_type', 'content_too_large', 'content_json', 'response_too_large',
+    'narrative_fields', 'comparison_shape', 'text_missing', 'text_length',
+    'text_digits', 'text_markup', 'text_url', 'text_controls', 'fact_refs',
+})
 MESSAGES = {
     'invalid_request': 'Permintaan draft tidak valid.',
     'unconfigured': 'Koneksi AI belum diaktifkan atau dikonfigurasi oleh pengelola.',
@@ -28,8 +34,10 @@ MESSAGES = {
 
 
 class NarrativeError(ValueError):
-    def __init__(self, code, status=409):
+    def __init__(self, code, status=409, *, reason=''):
         self.code, self.status = code, status
+        # Diagnostics are local fixed labels, never exception or provider text.
+        self.reason = reason if code == 'invalid_output' and type(reason) is str and reason in INVALID_OUTPUT_REASONS else ''
         super().__init__(MESSAGES[code])
 
 

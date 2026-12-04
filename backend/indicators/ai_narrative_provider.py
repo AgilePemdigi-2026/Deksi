@@ -51,26 +51,37 @@ def validate_narrative(value, package):
     try:
         keys = {'summary', 'meaning', 'comparison', 'limitations', 'factRefs'}
         if type(value) is not dict or set(value) != keys:
-            raise ValueError
+            raise NarrativeError('invalid_output', reason='narrative_fields')
         has_comparison = package['facts']['comparison'] is not None
         if (value['comparison'] is not None) != has_comparison:
-            raise ValueError
+            raise NarrativeError('invalid_output', reason='comparison_shape')
         for name in ('summary', 'meaning', 'comparison', 'limitations'):
             text = value[name]
             if name == 'comparison' and text is None:
                 continue
-            if (not isinstance(text, str) or not text.strip() or len(text) > 600
-                    or re.search(r'\d|[<>]|https?://|www\.', text, re.IGNORECASE)
-                    or any(ord(c) < 32 and c not in '\n\t' for c in text)):
-                raise ValueError
+            if not isinstance(text, str) or not text.strip():
+                raise NarrativeError('invalid_output', reason='text_missing')
+            if len(text) > 600:
+                raise NarrativeError('invalid_output', reason='text_length')
+            if re.search(r'\d', text):
+                raise NarrativeError('invalid_output', reason='text_digits')
+            if re.search(r'[<>]', text):
+                raise NarrativeError('invalid_output', reason='text_markup')
+            if re.search(r'https?://|www\.', text, re.IGNORECASE):
+                raise NarrativeError('invalid_output', reason='text_url')
+            if any(ord(c) < 32 and c not in '\n\t' for c in text):
+                raise NarrativeError('invalid_output', reason='text_controls')
         allowed = {'facts.current'}
         if has_comparison:
             allowed |= {'facts.comparison', 'comparisons.yoy_rate_difference'}
         refs = value['factRefs']
         if (type(refs) is not list or any(type(ref) is not str for ref in refs)
-                or len(refs) != len(set(refs)) or set(refs) != allowed
-                or len(json.dumps(value).encode()) > MAX_NARRATIVE_BYTES):
-            raise ValueError
+                or len(refs) != len(set(refs)) or set(refs) != allowed):
+            raise NarrativeError('invalid_output', reason='fact_refs')
+        if len(json.dumps(value).encode()) > MAX_NARRATIVE_BYTES:
+            raise NarrativeError('invalid_output', reason='content_too_large')
+    except NarrativeError:
+        raise
     except (KeyError, TypeError, ValueError, UnicodeError):
         raise NarrativeError('invalid_output') from None
     return value
@@ -130,7 +141,7 @@ def generate(config, package, *, transport=None, system_prompt=SYSTEM_PROMPT,
                         raise NarrativeError('outcome_unknown')
                     raw.extend(chunk)
                     if len(raw) > MAX_RESPONSE_BYTES:
-                        raise NarrativeError('invalid_output')
+                        raise NarrativeError('invalid_output', reason='response_too_large')
                 return response.status_code, bytes(raw)
     try:
         status, raw = within_deadline(send, config.timeout)
@@ -138,21 +149,34 @@ def generate(config, package, *, transport=None, system_prompt=SYSTEM_PROMPT,
             response_sink(raw)
         if status != 200:
             raise NarrativeError('provider_error')
-        envelope = strict_json(raw.decode('utf-8'))
-        choices = envelope['choices']
-        if type(choices) is not list or len(choices) != 1 or choices[0]['finish_reason'] != 'stop':
-            raise ValueError
-        message = choices[0]['message']
+        try:
+            envelope = strict_json(raw.decode('utf-8'))
+        except (ValueError, UnicodeError, RecursionError):
+            raise NarrativeError('invalid_output', reason='envelope_json') from None
+        if type(envelope) is not dict:
+            raise NarrativeError('invalid_output', reason='envelope_shape')
+        choices = envelope.get('choices')
+        if type(choices) is not list or len(choices) != 1 or type(choices[0]) is not dict:
+            raise NarrativeError('invalid_output', reason='envelope_shape')
+        if choices[0].get('finish_reason') != 'stop':
+            raise NarrativeError('invalid_output', reason='incomplete_completion')
+        message = choices[0].get('message')
         if (type(message) is not dict or message.get('tool_calls') or message.get('function_call')
                 or message.get('role', 'assistant') != 'assistant'):
-            raise ValueError
-        content = message['content']
-        if not isinstance(content, str) or len(content.encode()) > MAX_NARRATIVE_BYTES:
-            raise ValueError
-        value = output_validator(strict_json(content), package)
+            raise NarrativeError('invalid_output', reason='message_shape')
+        content = message.get('content')
+        if not isinstance(content, str):
+            raise NarrativeError('invalid_output', reason='content_type')
+        if len(content.encode()) > MAX_NARRATIVE_BYTES:
+            raise NarrativeError('invalid_output', reason='content_too_large')
+        try:
+            parsed = strict_json(content)
+        except (ValueError, UnicodeError, RecursionError):
+            raise NarrativeError('invalid_output', reason='content_json') from None
+        value = output_validator(parsed, package)
         reported_model = envelope.get('model')
         if reported_model is not None and reported_model != config.model:
-            raise ValueError
+            raise NarrativeError('invalid_output', reason='model_mismatch')
         return value, reported_model
     except httpx.TransportError:
         raise NarrativeError('outcome_unknown') from None

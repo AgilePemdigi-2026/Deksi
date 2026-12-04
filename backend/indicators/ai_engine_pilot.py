@@ -151,11 +151,13 @@ def validate_engine_narrative(value, package):
         refs = value['factRefs']
         if (type(refs) is not list or any(type(ref) is not str for ref in refs)
                 or len(refs) != len(set(refs)) or set(refs) != {f'metrics.{key}' for key in package['metrics']}):
-            raise ValueError
+            raise NarrativeError('invalid_output', reason='fact_refs')
         # Reuse the exact existing text rules; only reference identities differ from the YoY pilot.
         validate_narrative({**value, 'factRefs': ['facts.current']}, {'facts': {'comparison': None}})
+    except NarrativeError:
+        raise
     except (KeyError, TypeError, ValueError):
-        raise NarrativeError('invalid_output') from None
+        raise NarrativeError('invalid_output', reason='fact_refs') from None
     return value
 
 

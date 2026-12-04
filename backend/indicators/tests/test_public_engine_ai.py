@@ -68,6 +68,73 @@ class PublicEngineAITests(TransactionTestCase):
                 self.assertIsNone(run_once())
             provider.assert_not_called()
 
+    @override_settings(DEKSI_PUBLIC_ENGINE_AI_MODEL='gemini-synthetic-test')
+    def test_worker_persists_safe_reason_and_command_prints_it_without_replaying_history(self):
+        import io
+        from pathlib import Path
+        import httpx
+        from django.core.management import call_command
+        from indicators.models import PublicEngineAIRequest, PublicEngineAIReview
+        from indicators.public_engine_ai import run_once
+        old = PublicEngineAIRequest.objects.create(period_end='2026-09-30', status='failed',
+            error_code='invalid_output', input_digest='d' * 64, result_digest='e' * 64,
+            snapshot={'period': 'Q3 2026'})
+        before = PublicEngineAIRequest.objects.filter(pk=old.pk).values().get()
+        packet = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())
+        queued = PublicEngineAIRequest.objects.create(period_end='2025-03-31', input_digest='b' * 64,
+            result_digest='a' * 64, snapshot={'period': 'Q1 2025', 'availableMetrics': packet['metrics']})
+        calls = []
+        output = {'summary': 'Porsi komponen dalam total PDB.', 'meaning': 'Bukan pertumbuhan.',
+            'comparison': None, 'limitations': 'Belum diverifikasi independen.',
+            'factRefs': [f'metrics.{key}' for key in packet['metrics']]}
+        marker = 'SYNTHETIC-PRIVATE-MODEL-NOT-LOGGED'
+        def handle(request):
+            calls.append(request)
+            return httpx.Response(200, json={'model': marker, 'choices': [{'finish_reason': 'stop',
+                'message': {'role': 'assistant', 'content': json.dumps(output)}}]})
+        stdout = io.StringIO()
+        with patch.dict('os.environ', {'GEMINI_API_KEY': 'SYNTHETIC-NOT-A-REAL-KEY'}), \
+             patch('indicators.management.commands.process_public_engine_ai.run_once',
+                   side_effect=lambda: run_once(transport=httpx.MockTransport(handle))):
+            call_command('process_public_engine_ai', once=True, stdout=stdout)
+            call_command('process_public_engine_ai', once=True, stdout=stdout)
+        queued.refresh_from_db()
+        self.assertEqual(queued.status, 'failed')
+        self.assertEqual(queued.error_code, 'invalid_output.model_mismatch')
+        self.assertIsNone(queued.narrative)
+        self.assertIn('error code invalid_output.model_mismatch', stdout.getvalue())
+        self.assertNotIn(marker, stdout.getvalue())
+        self.assertNotIn('SYNTHETIC-NOT-A-REAL-KEY', stdout.getvalue())
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(PublicEngineAIReview.objects.count(), 0)
+        self.assertEqual(PublicEngineAIRequest.objects.filter(pk=old.pk).values().get(), before)
+
+    def test_worker_accepts_only_fixed_diagnostic_labels_within_existing_field_size(self):
+        from indicators.ai_narrative_policy import INVALID_OUTPUT_REASONS, NarrativeError
+        from indicators.models import PublicEngineAIRequest
+        from indicators.public_engine_ai import run_once
+        for index, reason in enumerate(sorted(INVALID_OUTPUT_REASONS)):
+            row = PublicEngineAIRequest.objects.create(period_end='2025-03-31',
+                input_digest=f'{index:064x}', result_digest='a' * 64, snapshot={'period': 'Q1 2025'})
+            with patch('indicators.public_engine_ai.call_provider',
+                       side_effect=NarrativeError('invalid_output', reason=reason)) as provider:
+                saved = run_once()
+                self.assertIsNone(run_once())
+            with self.subTest(reason=reason):
+                assert saved is not None
+                self.assertEqual(saved.pk, row.pk)
+                self.assertEqual(saved.error_code, 'invalid_output.' + reason)
+                self.assertLessEqual(len(saved.error_code), PublicEngineAIRequest._meta.get_field('error_code').max_length)
+                self.assertEqual(provider.call_count, 1)
+        error = NarrativeError('invalid_output')
+        error.reason = 'SYNTHETIC SECRET\nforged log'
+        PublicEngineAIRequest.objects.create(period_end='2025-06-30', input_digest='f' * 64,
+            result_digest='a' * 64, snapshot={'period': 'Q2 2025'})
+        with patch('indicators.public_engine_ai.call_provider', side_effect=error):
+            saved = run_once()
+            assert saved is not None
+            self.assertEqual(saved.error_code, 'invalid_output')
+
     def test_daily_hard_cap_is_enforced(self):
         from indicators.public_engine_ai import create_request
         from indicators.models import PublicEngineAIRequest

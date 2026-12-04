@@ -12,6 +12,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from indicators.economic_engine import calculate_gdp_shares
+from indicators.ai_narrative_policy import INVALID_OUTPUT_REASONS, NarrativeError
 from indicators.models import PublicEngineAIDailyUsage, PublicEngineAIRequest, PublicEngineAIReview
 
 MAX_DAILY_HARD_CAP = 100
@@ -152,6 +153,10 @@ def run_once(*, transport=None):
         code = getattr(exc, 'code', 'outcome_unknown')
         status, error = ((PublicEngineAIRequest.Status.UNKNOWN, 'outcome_unknown') if code == 'outcome_unknown'
                          else (PublicEngineAIRequest.Status.FAILED, code if code in ('invalid_output', 'unconfigured') else 'provider_error'))
+        reason = getattr(exc, 'reason', '')
+        if (code == 'invalid_output' and isinstance(exc, NarrativeError)
+                and type(reason) is str and reason in INVALID_OUTPUT_REASONS):
+            error = 'invalid_output.' + reason
         narrative = None
     PublicEngineAIRequest.objects.filter(pk=row.pk, status=PublicEngineAIRequest.Status.RUNNING).update(
         status=status, narrative=narrative, error_code=error, completed_at=timezone.now())

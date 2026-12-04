@@ -107,3 +107,78 @@ class NarrativeProviderTests(TestCase):
     def test_non_ascii_numeric_characters_are_not_a_bypass(self):
         self.output['summary'] = 'Periode ٢٠٢٥ tidak boleh disalin.'
         self.assert_invalid_output(json.dumps(self.output))
+
+    def test_model_mismatch_has_a_fixed_safe_diagnostic_without_response_content(self):
+        marker = 'SYNTHETIC-PRIVATE-MODEL-DO-NOT-LOG'
+        def handle(request):
+            self.requests.append(json.loads(request.content))
+            return httpx.Response(200, json={'model': marker, 'choices': [
+                {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(self.output)}}]})
+        with self.assertRaises(NarrativeError) as error:
+            generate(self.config, self.package, transport=httpx.MockTransport(handle))
+        self.assertEqual(error.exception.code, 'invalid_output')
+        self.assertEqual(getattr(error.exception, 'reason', None), 'model_mismatch')
+        self.assertNotIn(marker, str(error.exception))
+        self.assertNotIn(marker, repr(error.exception))
+        self.assertEqual(len(self.requests), 1)
+
+    def test_output_rejection_reasons_distinguish_transport_envelope_json_and_text(self):
+        valid = {'model': self.config.model, 'choices': [{'finish_reason': 'stop',
+            'message': {'role': 'assistant', 'content': json.dumps(self.output)}}]}
+        cases = [
+            ('envelope_json', b'not-json-SYNTHETIC-PRIVATE-TEXT'),
+            ('envelope_shape', b'[]'),
+            ('envelope_shape', json.dumps({**valid, 'choices': [None]}).encode()),
+            ('incomplete_completion', json.dumps({**valid, 'choices': [
+                {**valid['choices'][0], 'finish_reason': 'length'}]}).encode()),
+            ('message_shape', json.dumps({**valid, 'choices': [{'finish_reason': 'stop',
+                'message': {'role': 'assistant', 'tool_calls': ['SYNTHETIC'], 'content': '{}'}}]}).encode()),
+            ('content_type', json.dumps({**valid, 'choices': [{'finish_reason': 'stop',
+                'message': {'role': 'assistant', 'content': {}}}]}).encode()),
+            ('content_too_large', json.dumps({**valid, 'choices': [{'finish_reason': 'stop',
+                'message': {'role': 'assistant', 'content': 'x' * (16 * 1024 + 1)}}]}).encode()),
+            ('content_json', json.dumps({**valid, 'choices': [{'finish_reason': 'stop',
+                'message': {'role': 'assistant', 'content': '```json\n{}\n```'}}]}).encode()),
+            ('response_too_large', b'x' * (128 * 1024 + 1)),
+        ]
+        changes = [
+            ('narrative_fields', {'extra': 'SYNTHETIC'}),
+            ('comparison_shape', {'comparison': 'Tidak ada pembanding'}),
+            ('text_missing', {'summary': ''}),
+            ('text_length', {'summary': 'x' * 601}),
+            ('text_digits', {'summary': 'Periode ٢٠٢٦'}),
+            ('text_markup', {'meaning': '<b>SYNTHETIC</b>'}),
+            ('text_url', {'limitations': 'https://example.test/private'}),
+            ('text_controls', {'meaning': 'SYNTHETIC\x00PRIVATE'}),
+            ('fact_refs', {'factRefs': ['facts.not_available']}),
+        ]
+        for reason, change in changes:
+            envelope = {**valid, 'choices': [{'finish_reason': 'stop', 'message': {
+                'role': 'assistant', 'content': json.dumps({**self.output, **change})}}]}
+            cases.append((reason, json.dumps(envelope).encode()))
+        for reason, raw in cases:
+            calls = []
+            def handle(request):
+                calls.append(request)
+                return httpx.Response(200, content=raw)
+            with self.subTest(reason=reason), self.assertRaises(NarrativeError) as error:
+                generate(self.config, self.package, transport=httpx.MockTransport(handle))
+            with self.subTest(reason=reason):
+                self.assertEqual(error.exception.code, 'invalid_output')
+                self.assertEqual(getattr(error.exception, 'reason', None), reason)
+                self.assertNotIn('SYNTHETIC', str(error.exception))
+                self.assertEqual(len(calls), 1)
+
+    def test_unknown_diagnostic_text_is_discarded(self):
+        error = NarrativeError('invalid_output', reason='SYNTHETIC SECRET\nforged log')
+        self.assertEqual(error.reason, '')
+        self.assertNotIn('SYNTHETIC', repr(error))
+
+    def test_total_serialized_size_is_not_misreported_as_invalid_fact_references(self):
+        from indicators.ai_narrative_provider import MAX_NARRATIVE_BYTES, validate_narrative
+        value: dict[str, object] = {name: '\U0001f600' * 600 for name in ('summary', 'meaning', 'comparison', 'limitations')}
+        value['factRefs'] = ['facts.current', 'facts.comparison', 'comparisons.yoy_rate_difference']
+        self.assertGreater(len(json.dumps(value).encode()), MAX_NARRATIVE_BYTES)
+        with self.assertRaises(NarrativeError) as error:
+            validate_narrative(value, {'facts': {'comparison': {}}})
+        self.assertEqual(error.exception.reason, 'content_too_large')

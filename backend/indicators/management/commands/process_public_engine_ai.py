@@ -16,4 +16,5 @@ class Command(BaseCommand):
         if row is None:
             self.stdout.write('No request claimed (worker may be disabled or queue empty).')
         else:
-            self.stdout.write(f'Request {row.pk}: {row.status}; result digest {row.result_digest}.')
+            self.stdout.write(f'Request {row.pk}: {row.status}; result digest {row.result_digest}; '
+                              f'error code {row.error_code or "none"}.')

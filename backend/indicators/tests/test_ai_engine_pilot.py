@@ -67,6 +67,20 @@ class EngineFactsTests(TestCase):
 
 
 class EngineProviderTests(TestCase):
+    def test_engine_validator_preserves_safe_reason_without_relaxing_the_contract(self):
+        from indicators.ai_engine_pilot import validate_engine_narrative
+        from indicators.ai_narrative_policy import NarrativeError
+        package = {'metrics': {'pmtb_share': {}}}
+        output = {'summary': 'Porsi komponen.', 'meaning': 'Bukan pertumbuhan.', 'comparison': None,
+            'limitations': 'Belum diverifikasi independen.', 'factRefs': ['metrics.pmtb_share']}
+        for reason, change in [('text_digits', {'summary': 'Periode 2026'}),
+                               ('fact_refs', {'factRefs': ['facts.current']})]:
+            with self.subTest(reason=reason), self.assertRaises(NarrativeError) as error:
+                validate_engine_narrative({**output, **change}, package)
+            with self.subTest(reason=reason):
+                self.assertEqual(error.exception.code, 'invalid_output')
+                self.assertEqual(getattr(error.exception, 'reason', None), reason)
+
     def test_gemini_request_uses_engine_prompt_and_preserves_the_raw_response(self):
         api = importlib.import_module('indicators.ai_engine_pilot')
         generate = getattr(api, 'generate_engine_narrative', None)

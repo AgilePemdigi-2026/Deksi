@@ -73,3 +73,25 @@ Push kode, status CI, deploy, respons Gemini nyata dan review manusia adalah buk
 - Run awal menangkap regresi hilangnya panel lama dan belum adanya reader exact. Run integrasi pertama juga menangkap hilangnya wrapper navigasi inert; wrapper dipulihkan, bukan assertion dilemahkan. Kegagalan pointer awal ditelusuri ke smooth scrolling pada driver; driver memakai scroll instan dan memeriksa target sebelum input pointer.
 
 Perintah tambahan dari `frontend`: `npm run test:admin-analysis:browser`, dengan `HERMES_TEST_SCRATCH` absolut dan Chrome existing. Skrip menyimpan screenshot di scratch, bukan memerlukan folder `.hermes` dalam checkout. Tidak ada instalasi atau inference dalam pemeriksaan ini. PostgreSQL concurrency, hasil Gemini produksi, deployment terbaru dan penerimaan visual/bahasa oleh manusia belum dibuktikan oleh hasil lokal tersebut.
+
+## Diagnostik penolakan respons — perbaikan lokal setelah pemeriksaan di atas
+
+Kategori exception tetap `invalid_output` agar kontrak error lama tidak berubah. Pada workflow Economic Engine, worker menyimpan subalasan yang telah diizinkan dalam kolom `error_code` existing, misalnya `invalid_output.model_mismatch`; seluruh nilai muat dalam batas kolom 40 karakter. Tidak ada migrasi. Log command worker kini mencetak kode tersebut bersama ID request dan status. Tidak ada respons mentah, API key, nama model balasan, header atau teks exception bebas dalam diagnostik baru ini. Endpoint publik tetap hanya menampilkan status aman, bukan subalasan internal.
+
+| Akhiran kode setelah `invalid_output.` | Arti pemeriksaan yang gagal |
+|---|---|
+| `model_mismatch` | Nama model balasan tidak cocok persis dengan konfigurasi; model tidak otomatis diganti |
+| `envelope_json`, `envelope_shape` | JSON luar atau struktur response completion tidak sesuai |
+| `incomplete_completion` | `finish_reason` tidak bernilai `stop` |
+| `message_shape`, `content_type` | Bentuk pesan, role/tool call atau tipe konten tidak diizinkan |
+| `content_json` | Konten bukan satu JSON valid, termasuk pagar kode atau kunci duplikat |
+| `response_too_large`, `content_too_large` | Ukuran respons atau narasi melampaui batas existing |
+| `narrative_fields`, `comparison_shape`, `fact_refs` | Field, keberadaan pembanding atau referensi fakta tidak cocok |
+| `text_missing`, `text_length` | Teks kosong, tipe salah atau panjang teks melewati batas |
+| `text_digits`, `text_markup`, `text_url`, `text_controls` | Teks mengandung angka, tanda HTML, URL atau karakter kontrol yang dilarang |
+
+Label berasal dari daftar tetap dalam kode, bukan string provider. Alasan tidak dikenal tetap disimpan sebagai `invalid_output` generik. Filter internal yang membutuhkan kategori dapat membandingkan bagian sebelum titik; handler exception lama tetap memakai `.code == 'invalid_output'`. Tidak ada pelonggaran validator, perubahan prompt/model/kuota, fallback, retry, reset atau penghapusan permintaan lama.
+
+Respons permintaan produksi #1 yang gagal tidak tersimpan, sehingga subalasan historisnya tidak dapat dipulihkan oleh patch ini. Jangan mengisi ulang alasan dengan tebakan atau menghapus record untuk memaksa inferensi. Mengklik ulang pada konteks yang sama dapat memakai kembali record gagal; penerapan diagnostik bukan izin mengulangnya. Pengiriman ke GitHub, deployment dan satu percobaan provider baru memerlukan izin terpisah.
+
+Verifikasi lokal: runner `run_engine_ai_tests.py` lulus **185 tes** dengan SQLite disposable dan larangan koneksi jaringan. Regresi baru membedakan alasan penolakan, mempertahankan strict JSON serta batas teks, menolak label diagnostik bebas, memeriksa seluruh kode muat dalam field existing, dan menjalankan command worker → adapter nyata → transport palsu → penyimpanan kode → stdout aman. Pemanggilan worker kedua tidak mengulang pengiriman; sentinel record gagal lama dan riwayat review tetap tidak berubah. AST seluruh 8 file Python yang diubah serta `git diff --check` lulus. Bukti browser/build sebelumnya bersifat historis dan tidak dijalankan ulang untuk patch backend-only ini; tidak ada klaim inference atau acceptance produksi baru.
