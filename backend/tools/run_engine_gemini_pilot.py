@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from indicators.ai_engine_pilot import (  # noqa: E402
-    PROMPT_VERSION, SYSTEM_PROMPT, build_engine_package, gemini_config, generate_engine_narrative,
+    PROMPT_VERSION, build_engine_package, engine_system_prompt, gemini_config, generate_engine_narrative,
 )
 from indicators.ai_narrative_policy import NarrativeError, digest  # noqa: E402
 from indicators.ai_narrative_provider import completion_request, strict_json  # noqa: E402
@@ -42,7 +42,7 @@ def main(argv=None):
         package = build_engine_package(packet, workflow_simulated=True)
         # Validation only. This placeholder key is never transmitted or saved.
         placeholder = gemini_config('local-prepare-only', args.model)
-        request = completion_request(placeholder, package, system_prompt=SYSTEM_PROMPT)
+        request = completion_request(placeholder, package, system_prompt=engine_system_prompt(package))
         binding = {'snapshotSha256': hashlib.sha256(content).hexdigest(), 'request': request,
                    'promptVersion': PROMPT_VERSION, 'inputDigest': package['inputDigest']}
         request_hash = digest(binding)

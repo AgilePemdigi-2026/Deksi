@@ -75,14 +75,16 @@ class PublicEngineAITests(TransactionTestCase):
         import httpx
         from django.core.management import call_command
         from indicators.models import PublicEngineAIRequest, PublicEngineAIReview
-        from indicators.public_engine_ai import run_once
+        from indicators.public_engine_ai import calculate_snapshot, run_once
         old = PublicEngineAIRequest.objects.create(period_end='2026-09-30', status='failed',
             error_code='invalid_output', input_digest='d' * 64, result_digest='e' * 64,
             snapshot={'period': 'Q3 2026'})
         before = PublicEngineAIRequest.objects.filter(pk=old.pk).values().get()
         packet = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())
-        queued = PublicEngineAIRequest.objects.create(period_end='2025-03-31', input_digest='b' * 64,
-            result_digest='a' * 64, snapshot={'period': 'Q1 2025', 'availableMetrics': packet['metrics']})
+        with patch('indicators.public_engine_ai.calculate_gdp_shares', return_value=packet['metrics']):
+            snapshot = calculate_snapshot('2025-03-31')
+        queued = PublicEngineAIRequest.objects.create(period_end='2025-03-31', input_digest=snapshot['inputDigest'],
+            result_digest=snapshot['resultDigest'], snapshot=snapshot)
         calls = []
         output = {'summary': 'Porsi komponen dalam total PDB.', 'meaning': 'Bukan pertumbuhan.',
             'comparison': None, 'limitations': 'Belum diverifikasi independen.',
@@ -94,6 +96,7 @@ class PublicEngineAITests(TransactionTestCase):
                 'message': {'role': 'assistant', 'content': json.dumps(output)}}]})
         stdout = io.StringIO()
         with patch.dict('os.environ', {'GEMINI_API_KEY': 'SYNTHETIC-NOT-A-REAL-KEY'}), \
+             patch('indicators.public_engine_ai.calculate_gdp_shares', return_value=packet['metrics']), \
              patch('indicators.management.commands.process_public_engine_ai.run_once',
                    side_effect=lambda: run_once(transport=httpx.MockTransport(handle))):
             call_command('process_public_engine_ai', once=True, stdout=stdout)
@@ -116,7 +119,9 @@ class PublicEngineAITests(TransactionTestCase):
         for index, reason in enumerate(sorted(INVALID_OUTPUT_REASONS)):
             row = PublicEngineAIRequest.objects.create(period_end='2025-03-31',
                 input_digest=f'{index:064x}', result_digest='a' * 64, snapshot={'period': 'Q1 2025'})
-            with patch('indicators.public_engine_ai.call_provider',
+            with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                    'inputDigest': row.input_digest, 'resultDigest': row.result_digest}), \
+                 patch('indicators.public_engine_ai.call_provider',
                        side_effect=NarrativeError('invalid_output', reason=reason)) as provider:
                 saved = run_once()
                 self.assertIsNone(run_once())
@@ -128,12 +133,108 @@ class PublicEngineAITests(TransactionTestCase):
                 self.assertEqual(provider.call_count, 1)
         error = NarrativeError('invalid_output')
         error.reason = 'SYNTHETIC SECRET\nforged log'
-        PublicEngineAIRequest.objects.create(period_end='2025-06-30', input_digest='f' * 64,
+        row = PublicEngineAIRequest.objects.create(period_end='2025-06-30', input_digest='f' * 64,
             result_digest='a' * 64, snapshot={'period': 'Q2 2025'})
-        with patch('indicators.public_engine_ai.call_provider', side_effect=error):
+        with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                'inputDigest': row.input_digest, 'resultDigest': row.result_digest}), \
+             patch('indicators.public_engine_ai.call_provider', side_effect=error):
             saved = run_once()
             assert saved is not None
             self.assertEqual(saved.error_code, 'invalid_output')
+
+    def test_prompt_version_changes_request_identity_without_rewriting_history_or_generating(self):
+        from pathlib import Path
+        from indicators.ai_engine_pilot import PROMPT_VERSION
+        from indicators.models import PublicEngineAIRequest
+        from indicators.public_engine_ai import calculate_snapshot, create_request, serialize_public
+        self.assertEqual(PROMPT_VERSION, 'gdp-shares-plain-id.v2')
+        metrics = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())['metrics']
+        with patch('indicators.public_engine_ai.calculate_gdp_shares', return_value=metrics), \
+             patch('indicators.public_engine_ai.call_provider') as provider:
+            with patch('indicators.ai_engine_pilot.PROMPT_VERSION', 'gdp-shares-plain-id.v1'):
+                old, created = create_request(uuid.uuid4(), '2025-03-31')
+                self.assertTrue(created)
+                old.status = 'failed'
+                old.error_code = 'invalid_output'
+                old.save(update_fields=['status', 'error_code'])
+                old.refresh_from_db()
+                legacy_snapshot = calculate_snapshot('2025-03-31')
+            before = PublicEngineAIRequest.objects.filter(pk=old.pk).values().get()
+            current_snapshot = calculate_snapshot('2025-03-31')
+            self.assertNotEqual(current_snapshot['inputDigest'], legacy_snapshot['inputDigest'])
+            self.assertEqual(current_snapshot['resultDigest'], legacy_snapshot['resultDigest'])
+            self.assertEqual(current_snapshot['availableMetrics'], legacy_snapshot['availableMetrics'])
+            reused, created = create_request(old.request_key, '2025-03-31')
+            self.assertFalse(created)
+            self.assertEqual(reused.pk, old.pk)
+            fresh, created = create_request(uuid.uuid4(), '2025-03-31')
+            self.assertTrue(created)
+            self.assertNotEqual(fresh.pk, old.pk)
+            self.assertEqual(fresh.status, 'queued')
+            self.assertIsNone(fresh.narrative)
+            self.assertEqual(fresh.approved_content_digest, '')
+            public = serialize_public(old)
+            self.assertEqual(public['status'], 'stale')
+            self.assertNotIn('narrative', public)
+            self.assertEqual(PublicEngineAIRequest.objects.filter(pk=old.pk).values().get(), before)
+            provider.assert_not_called()
+
+    def test_worker_does_not_send_a_queued_request_from_the_previous_prompt_version(self):
+        from pathlib import Path
+        from indicators.models import PublicEngineAIDailyUsage, PublicEngineAIRequest
+        from indicators.public_engine_ai import create_request, run_once
+        metrics = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())['metrics']
+        PublicEngineAIRequest.objects.create(period_end='2026-09-30', status='failed',
+            error_code='invalid_output', input_digest='d' * 64, result_digest='e' * 64,
+            snapshot={'period': 'Q3 2026', 'fixture': 'synthetic history'})
+        with patch('indicators.public_engine_ai.calculate_gdp_shares', return_value=metrics):
+            with patch('indicators.ai_engine_pilot.PROMPT_VERSION', 'gdp-shares-plain-id.v1'):
+                queued, _ = create_request(uuid.uuid4(), '2025-03-31')
+            content_before = queued.snapshot
+            history_before = list(PublicEngineAIRequest.objects.exclude(pk=queued.pk).order_by('id').values())
+            usage_before = list(PublicEngineAIDailyUsage.objects.order_by('day').values())
+            with patch('indicators.public_engine_ai.call_provider', return_value=({}, None)) as provider:
+                result = run_once()
+                provider.assert_not_called()
+                self.assertIsNone(run_once())
+                provider.assert_not_called()
+        assert result is not None
+        self.assertEqual(result.pk, queued.pk)
+        self.assertEqual(result.status, 'failed')
+        self.assertEqual(result.error_code, 'stale_input')
+        self.assertIsNone(result.narrative)
+        self.assertEqual(result.snapshot, content_before)
+        self.assertEqual(result.input_digest, queued.input_digest)
+        self.assertEqual(list(PublicEngineAIRequest.objects.exclude(pk=queued.pk).order_by('id').values()), history_before)
+        self.assertEqual(list(PublicEngineAIDailyUsage.objects.order_by('day').values()), usage_before)
+
+    def test_worker_rejects_changed_or_unavailable_inputs_without_calling_provider(self):
+        from indicators.models import PublicEngineAIRequest
+        from indicators.public_engine_ai import PublicEngineAIError, run_once
+        cases = [
+            {'inputDigest': 'c' * 64, 'resultDigest': 'a' * 64},
+            {'inputDigest': 'b' * 64, 'resultDigest': 'c' * 64},
+            PublicEngineAIError('no_available_metrics', 409),
+            ValueError('SYNTHETIC unavailable source'),
+        ]
+        for index, current in enumerate(cases):
+            row = PublicEngineAIRequest.objects.create(period_end='2025-03-31',
+                input_digest=f'{index:064x}', result_digest='a' * 64, snapshot={'period': 'Q1 2025'})
+            if isinstance(current, dict):
+                current = {**current, 'inputDigest': row.input_digest if index == 1 else current['inputDigest']}
+            with self.subTest(case=index), \
+                 patch('indicators.public_engine_ai.calculate_snapshot', side_effect=[current]) as calculate, \
+                 patch('indicators.public_engine_ai.call_provider') as provider:
+                result = run_once()
+                assert result is not None
+                self.assertEqual(result.status, 'failed')
+                self.assertEqual(result.error_code, 'stale_input')
+                self.assertEqual(result.snapshot, row.snapshot)
+                self.assertIsNotNone(result.completed_at)
+                self.assertIsNone(result.narrative)
+                self.assertIsNone(run_once())
+                self.assertEqual(calculate.call_count, 1)
+                provider.assert_not_called()
 
     def test_daily_hard_cap_is_enforced(self):
         from indicators.public_engine_ai import create_request

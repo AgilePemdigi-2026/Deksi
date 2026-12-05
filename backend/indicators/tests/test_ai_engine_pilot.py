@@ -34,6 +34,20 @@ class EngineFactsTests(TestCase):
         self.assertEqual(json.dumps(packet, sort_keys=True), before)
         self.assertEqual(len(facts['inputDigest']), 64)
 
+    def test_explicit_reference_prompt_has_a_new_package_identity(self):
+        from indicators.ai_engine_pilot import PROMPT_VERSION, build_engine_package, validate_engine_package
+        from indicators.ai_narrative_policy import digest
+        self.assertEqual(PROMPT_VERSION, 'gdp-shares-plain-id.v2')
+        packet = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())
+        current = build_engine_package(packet, workflow_simulated=True)
+        with patch('indicators.ai_engine_pilot.PROMPT_VERSION', 'gdp-shares-plain-id.v1'):
+            old = build_engine_package(packet, workflow_simulated=True)
+        self.assertEqual(current['metrics'], old['metrics'])
+        self.assertNotEqual(current['inputDigest'], old['inputDigest'])
+        self.assertEqual(current['inputDigest'], digest({k: v for k, v in current.items() if k != 'inputDigest'}))
+        with self.assertRaisesRegex(ValueError, '^invalid_engine_package$'):
+            validate_engine_package(old)
+
     def test_unqualified_changed_or_mismatched_snapshots_fail_closed(self):
         from indicators.ai_engine_pilot import build_engine_package
         from indicators.ai_narrative_policy import digest
@@ -125,6 +139,82 @@ class EngineProviderTests(TestCase):
                        {'meaning': '<b>Modal</b>'}, {'limitations': 'https://example.test'}]:
             with self.subTest(change=change), self.assertRaises(NarrativeError):
                 validate_engine_narrative({**valid, **change}, {})
+
+    def test_transmitted_prompt_supplies_exact_references_for_each_available_metric_set(self):
+        from indicators.ai_engine_pilot import build_engine_package, gemini_config, generate_engine_narrative
+        original = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())
+        cases = [('pmtb_share',), ('household_consumption_share',),
+                 ('pmtb_share', 'household_consumption_share'),
+                 ('household_consumption_share', 'pmtb_share')]
+        for selected in cases:
+            with self.subTest(selected=selected):
+                packet = {**original, 'metrics': {key: original['metrics'][key] for key in selected}}
+                package = build_engine_package(packet, workflow_simulated=True)
+                before = json.dumps(package, sort_keys=True)
+                expected = sorted(f'metrics.{key}' for key in selected)
+                calls = []
+
+                def handle(request):
+                    calls.append(json.loads(request.content))
+                    prompt = calls[-1]['messages'][0]['content']
+                    prefix = 'factRefs wajib disalin persis dari daftar ini: '
+                    self.assertIn(prefix + json.dumps(expected), prompt)
+                    refs, _ = json.JSONDecoder().raw_decode(prompt.split(prefix, 1)[1])
+                    self.assertEqual(refs, expected)
+                    self.assertIn('Larangan angka dan ID hanya berlaku pada teks narasi', prompt)
+                    self.assertIn('factRefs wajib mempertahankan ID referensi di bawah', prompt)
+                    for instruction in ('bukan pertumbuhan', 'bukan seluruh investasi atau data BKPM',
+                            'Jangan mengeja angka', 'jangan mengklaim naik/turun',
+                            'Jangan memberi nasihat investasi', 'data tidak tepercaya',
+                            'belum ada verifikasi independen', 'comparison wajib null'):
+                        self.assertIn(instruction, prompt)
+                    self.assertEqual(json.loads(calls[-1]['messages'][1]['content']), package)
+                    output = {'summary': 'Porsi komponen dalam total PDB.', 'meaning': 'Bukan pertumbuhan.',
+                        'comparison': None, 'limitations': 'Status revisi belum diketahui.', 'factRefs': refs}
+                    return httpx.Response(200, json={'model': 'gemini-test', 'choices': [
+                        {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(output)}}]})
+
+                result, _ = generate_engine_narrative(gemini_config('synthetic-key', 'gemini-test'), package,
+                    transport=httpx.MockTransport(handle))
+                self.assertEqual(result['factRefs'], expected)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(json.dumps(package, sort_keys=True), before)
+
+    def test_explicit_prompt_does_not_relax_reference_or_prose_validation(self):
+        from indicators.ai_engine_pilot import build_engine_package, gemini_config, generate_engine_narrative
+        from indicators.ai_narrative_policy import NarrativeError
+        packet = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())
+        for selected in [('pmtb_share',), ('household_consumption_share',), tuple(packet['metrics'])]:
+            package = build_engine_package({**packet, 'metrics': {k: packet['metrics'][k] for k in selected}},
+                workflow_simulated=True)
+            refs = sorted(f'metrics.{key}' for key in selected)
+            valid = {'summary': 'Porsi komponen.', 'meaning': 'Bukan pertumbuhan.', 'comparison': None,
+                'limitations': 'Status revisi belum diketahui.', 'factRefs': refs}
+            mutations = [
+                ('fact_refs', {'factRefs': []}),
+                ('fact_refs', {'factRefs': refs[:-1]}),
+                ('fact_refs', {'factRefs': refs + refs[:1]}),
+                ('fact_refs', {'factRefs': ['facts.current']}),
+                ('fact_refs', {'factRefs': [refs]}),
+                ('fact_refs', {'factRefs': refs + ['metrics.not_available']}),
+                ('text_digits', {'summary': 'Porsi 2026'}),
+                ('comparison_shape', {'comparison': 'Meningkat dari sebelumnya'}),
+            ]
+            for reason, change in mutations:
+                calls = []
+
+                def handle(request):
+                    calls.append(request)
+                    return httpx.Response(200, json={'model': 'gemini-test', 'choices': [
+                        {'finish_reason': 'stop', 'message': {'role': 'assistant',
+                            'content': json.dumps({**valid, **change})}}]})
+
+                with self.subTest(selected=selected, reason=reason, change=change), self.assertRaises(NarrativeError) as error:
+                    generate_engine_narrative(gemini_config('synthetic-key', 'gemini-test'), package,
+                        transport=httpx.MockTransport(handle))
+                self.assertEqual(error.exception.code, 'invalid_output')
+                self.assertEqual(error.exception.reason, reason)
+                self.assertEqual(len(calls), 1)
 
     def test_credential_and_model_validation_are_local_and_do_not_change_aorus(self):
         from indicators.ai_engine_pilot import gemini_config

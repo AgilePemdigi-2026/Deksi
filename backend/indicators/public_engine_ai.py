@@ -147,12 +147,19 @@ def run_once(*, transport=None):
             return None
         row.refresh_from_db()
     try:
+        try:
+            current = calculate_snapshot(row.period_end.isoformat())
+        except (PublicEngineAIError, ValueError, TypeError):
+            raise PublicEngineAIError('stale_input', 409) from None
+        # Do not spend provider quota on data/prompt identities no longer reviewable.
+        if current['inputDigest'] != row.input_digest or current['resultDigest'] != row.result_digest:
+            raise PublicEngineAIError('stale_input', 409)
         narrative, _model = call_provider(row, transport=transport)
         status, error = PublicEngineAIRequest.Status.READY, ''
     except Exception as exc:
         code = getattr(exc, 'code', 'outcome_unknown')
         status, error = ((PublicEngineAIRequest.Status.UNKNOWN, 'outcome_unknown') if code == 'outcome_unknown'
-                         else (PublicEngineAIRequest.Status.FAILED, code if code in ('invalid_output', 'unconfigured') else 'provider_error'))
+                         else (PublicEngineAIRequest.Status.FAILED, code if code in ('invalid_output', 'unconfigured', 'stale_input') else 'provider_error'))
         reason = getattr(exc, 'reason', '')
         if (code == 'invalid_output' and isinstance(exc, NarrativeError)
                 and type(reason) is str and reason in INVALID_OUTPUT_REASONS):
