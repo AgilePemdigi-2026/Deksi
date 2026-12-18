@@ -4,8 +4,8 @@ import { contextGuard, contextHref, formatDecimal } from '../indicators/data'
 import { fetchGdp, matchesInput } from './economicEngineClient'
 import type { Gdp, Input } from './economicEngineClient'
 import { EngineNarrativePreview } from './EngineNarrativePreview'
-import { PublicEngineAIRequest } from './PublicEngineAIRequest'
 import './economic-engine.css'
+import './public-engine-ai.css'
 
 export function EconomicEngine() {
   const [data, setData] = useState<Gdp | null>(null)
@@ -57,6 +57,22 @@ type ViewProps = { data: Gdp | null; error: boolean; loading: boolean; navigatin
 // Presentation only: keep source precision and digest inputs untouched.
 function formatInput(value: string): string {
   return formatDecimal(value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''))
+}
+
+// Temporary saved explanation; keep live generation and its review lifecycle separate.
+function SavedEngineExplanation({ data }: { data: Gdp }) {
+  const pmtb = data.metrics.pmtb_share?.available === true
+  const consumption = data.metrics.household_consumption_share?.available === true
+  if (!pmtb && !consumption) return null
+  return <article className="engine-public-ai" aria-labelledby="engine-public-ai-title">
+    <h3 id="engine-public-ai-title">Penjelasan AI</h3>
+    <p className="engine-meta">Penjelasan umum yang disimpan di aplikasi. Angka dan periode tetap mengikuti perhitungan di atas.</p>
+    <div className="engine-public-ai__narrative">
+      {pmtb && <p>PMTB adalah pengeluaran untuk aset yang dipakai berulang kali, seperti bangunan, mesin, dan peralatan. Persentase di atas menunjukkan porsinya dalam total PDB pada periode yang sama. Ini adalah porsi, bukan pertumbuhan investasi. Angka ini saja belum cukup untuk menilai apakah investasi sudah memadai.</p>}
+      {consumption && <p>Konsumsi rumah tangga adalah belanja masyarakat untuk barang dan jasa, seperti makanan, transportasi, dan kebutuhan sehari-hari. Persentase di atas menunjukkan porsinya dalam total PDB pada periode yang sama. Angka ini saja belum menunjukkan apakah pendapatan atau daya beli masyarakat meningkat.</p>}
+    </div>
+    <p className="engine-warning" role="note">Teks ini disusun dengan bantuan AI dan belum diverifikasi oleh ahli.</p>
+  </article>
 }
 
 export function EconomicEngineView({ data, error, loading, navigating, traceStatus, onRetry, onOpenTrace, previewNarrativeEnabled }: ViewProps) {
@@ -145,8 +161,7 @@ export function EconomicEngineView({ data, error, loading, navigating, traceStat
       })}</div>}
       {import.meta.env.DEV && previewNarrativeEnabled && data && !loading && !error && <EngineNarrativePreview data={data}
         key={Object.values(data.metrics).map(metric => `${metric.period}:${metric.inputDigest}:${metric.resultDigest}`).join('|')} />}
-      {data && !loading && !error && <PublicEngineAIRequest data={data}
-        key={Object.values(data.metrics).map(metric => `${metric.period}:${metric.inputDigest}:${metric.resultDigest}`).join('|')} />}
+      {data && !loading && !error && <SavedEngineExplanation data={data} />}
       <p className="engine-trace-status" role="status">{traceStatus}</p>
       <article className="engine-trade"><h3>Perdagangan barang</h3><p>Belum tersedia: kesesuaian metodologi ekspor dan impor masih perlu diverifikasi.</p></article>
     </div>

@@ -15,7 +15,7 @@ export interface Interpretation {
   previousValue: string | null; previousPeriod: string | null; qoqChange: string | null;
   yoyValue: string | null; yoyPeriod: string | null; yoyChange: string | null;
   trend: string; trendLabel: string; classification: string; classificationLabel: string;
-  narrative: string; observationCount: number; message?: string;
+  narrative: string; observationCount: number; message?: string | null;
 }
 export interface DashboardPayload {
   indicators: DashboardCard[]; updatedAtFormatted: string | null;
