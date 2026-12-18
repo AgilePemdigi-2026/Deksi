@@ -159,7 +159,27 @@
  .deksi-extension .dash-provenance-grid{grid-template-columns:1fr;gap:33px;margin-top:33px}.deksi-extension .dash-provenance .dash-display{font-size:43px}.deksi-extension .dash-large-copy{font-size:23px}
  .deksi-extension .dash-footer-main{grid-template-columns:1fr;gap:38px}.deksi-extension.dash-footer{padding:55px 0 24px}.deksi-extension .dash-footer-bottom{margin-top:38px;align-items:start;flex-direction:column;gap:17px}.deksi-extension .dash-footer-fine{max-width:45ch}
 }
+.dash-interpretation{border-top:1px solid #fff3;margin-top:44px;padding-top:44px}
+.dash-interpretation .dash-eyebrow{margin-bottom:18px}
+.dash-interpretation .dash-section-title{font-size:clamp(30px,calc(44 * var(--u)),52px);line-height:1.1;margin-bottom:22px}
+.dash-interpretation-card{display:grid;grid-template-columns:1.15fr 1fr;gap:44px;border-top:1px solid #fff4;padding-top:34px}
+.dash-interpretation-status{margin-bottom:20px}
+.dash-interpretation-narrative{font-size:clamp(15px,calc(19 * var(--u)),22px);line-height:1.7;max-width:80ch;margin-bottom:30px;white-space:pre-line}
+.dash-interpretation-details{display:grid;grid-template-columns:repeat(2,1fr);gap:26px;margin-top:24px}
+.dash-interpretation-detail .dash-kicker{font-size:10px;color:#aaa;margin-bottom:8px}
+.dash-interpretation-detail strong{font-weight:500;font-size:clamp(18px,calc(24 * var(--u)),28px);line-height:1.3;display:block;overflow-wrap:anywhere}
+.dash-interpretation-detail-period{font-size:11px;line-height:1.5;color:#aaa;margin-top:6px}
+.dash-interpretation-note{font-size:11px;line-height:1.6;color:#aaa;margin-top:30px;max-width:80ch}
+.dash-interpretation-chip-positif{background:#111;color:#f4f4f4;border-color:#111}
+.dash-interpretation-chip-negatif{background:#111;color:#f4f4f4;border-color:#111}
+.dash-interpretation-chip-netral{background:#111;color:#f4f4f4;border-color:#111}
+.dash-interpretation-chip-waspada{background:#111;color:#f4f4f4;border-color:#111}
+.dash-interpretation-chip-data-belum-cukup{background:#111;color:#f4f4f4;border-color:#111}
 .data-dialog .mini-button{width:auto;min-height:36px;padding:8px 12px;margin:14px 10px 0 0;font-size:13px;line-height:1.4}
+@media(max-width:760px){
+  .dash-interpretation-card{grid-template-columns:1fr;gap:26px}
+  .dash-interpretation-details{grid-template-columns:1fr}
+}
 .data-dialog .dialog-footer a{text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
 @media(max-width:760px){.deksi-extension .dash-pills button,.deksi-extension .dash-pill{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.deksi-extension *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

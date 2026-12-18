@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MissingHistoryIndicatorError, parseCategories, parseDashboard, parseHistory, requestJson } from './client'
+import { MissingHistoryIndicatorError, parseCategories, parseDashboard, parseHistory, requestJson, fetchInterpretation } from './client'
 import type { DashboardFilters } from './client'
 import { fetchDetail } from '../indicators/api'
 import { errorMessage } from './model'
@@ -38,5 +38,11 @@ export function useHistory(code: string, granularity: string, year = '') {
       throw error
     }
   })
+}
+export function useInterpretation(code: string, year: string) {
+  const query = new URLSearchParams()
+  if (year) query.set('year', year)
+  const path=`/api/indicators/${encodeURIComponent(code)}/interpretation/`+(query.size?'?'+query:'')
+  return useResource(path,async signal=>fetchInterpretation(code, year ? Number(year) : null, signal))
 }
 export function useTraceOptions(code: string) {return useResource('trace:'+code,signal=>fetchDetail(code,null,signal))}

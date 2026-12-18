@@ -9,6 +9,14 @@ export interface DashboardCard {
   note: string | null; delta: string | null; changeValue: string | null; changeUnit: string | null;
   sparkline: number[];
 }
+export interface Interpretation {
+  code: string; available: boolean; indicatorName: string | null; unit: string | null;
+  latestValue: string | null; latestPeriod: string | null; latestObservationDate: string | null;
+  previousValue: string | null; previousPeriod: string | null; qoqChange: string | null;
+  yoyValue: string | null; yoyPeriod: string | null; yoyChange: string | null;
+  trend: string; trendLabel: string; classification: string; classificationLabel: string;
+  narrative: string; observationCount: number; message?: string;
+}
 export interface DashboardPayload {
   indicators: DashboardCard[]; updatedAtFormatted: string | null;
   activeFilters: { category?: string; year?: number };
@@ -100,6 +108,39 @@ export function parseHistory(raw: unknown, code: string) {
     return {period,unit,value:exact,year:typeof row.year==='number'?row.year:undefined,observationDate:text(row.observationDate)??undefined,sourceId:text(row.sourceId),frequency:text(row.frequency)??text(body.frequency),dataType:text(row.dataType)??text(body.dataType)}
   })
   return {points,granularities,note:text(body.note)}
+}
+
+export function fetchInterpretation(code: string, year: number | null, signal?: AbortSignal): Promise<Interpretation> {
+  if (!/^[a-z][a-z0-9_-]{0,31}$/.test(code)) throw new Error('Kode indikator tidak valid')
+  const query = new URLSearchParams()
+  if (year) query.set('year', String(year))
+  const path = `/api/indicators/${encodeURIComponent(code)}/interpretation/` + (query.size ? '?' + query : '')
+  return requestJson(path, {}, signal).then(raw => {
+    const body = object(raw)
+    if (typeof body.available !== 'boolean') throw new Error('Status interpretasi tidak sesuai.')
+    return {
+      code: text(body.code) ?? code,
+      available: body.available,
+      indicatorName: text(body.indicatorName),
+      unit: text(body.unit),
+      latestValue: text(body.latestValue),
+      latestPeriod: text(body.latestPeriod),
+      latestObservationDate: text(body.latestObservationDate),
+      previousValue: text(body.previousValue),
+      previousPeriod: text(body.previousPeriod),
+      qoqChange: text(body.qoqChange),
+      yoyValue: text(body.yoyValue),
+      yoyPeriod: text(body.yoyPeriod),
+      yoyChange: text(body.yoyChange),
+      trend: text(body.trend) ?? '',
+      trendLabel: text(body.trendLabel) ?? '',
+      classification: text(body.classification) ?? '',
+      classificationLabel: text(body.classificationLabel) ?? '',
+      narrative: text(body.narrative) ?? '',
+      observationCount: typeof body.observationCount === 'number' ? body.observationCount : 0,
+      message: text(body.message),
+    }
+  })
 }
 export function createFeedbackClient(fetcher: typeof fetch=fetch) {
   let csrfToken=''

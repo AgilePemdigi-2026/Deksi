@@ -36,6 +36,7 @@ urlpatterns = [
     path("indicators/", views.indicator_summary, name="indicator-summary"),
     path("indicators/latest-periods/", views.latest_periods, name="latest-periods"),
     path("indicators/<str:code>/trend/", views.indicator_trend, name="indicator-trend"),
+    path("indicators/<str:code>/interpretation/", views.indicator_interpretation, name="indicator-interpretation"),
     path("indicators/<str:code>/source-trace/", views.indicator_source_trace, name="indicator-source-trace"),
     path(
         "indicators/<str:code>/raw-file/<int:raw_file_id>/",

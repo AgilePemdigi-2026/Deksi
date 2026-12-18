@@ -3,6 +3,7 @@ import { availableRanges, chartGeometry, contextHref, formatDecimal, normalizeRa
 import type { HistoryPoint } from '../indicators/types'
 import { useHistory, useTraceOptions } from './hooks'
 import { codes, names, pointMatches, visibleHistory } from './model'
+import EconomicInterpretation from './EconomicInterpretation'
 
 export default function DashboardTrend({ year, allowedCodes }: {year:string;allowedCodes:string[]}) {
   const [requested,setRequested]=useState('pdb')
@@ -80,6 +81,7 @@ export default function DashboardTrend({ year, allowedCodes }: {year:string;allo
       <div className="dash-chart-actions">{href?<a className="dash-text-button" href={href}>Source Trace titik terpilih ↗</a>:<p className="dash-chart-description">{trace.loading?'Memuat konteks sumber…':'Source Trace belum dapat diikat unik pada titik ini; tidak dialihkan ke terbaru.'}{trace.error&&<button type="button" className="dash-text-button" onClick={trace.retry}>Coba sumber lagi</button>}</p>}<a className="dash-text-button" href={'/indikator/'+code}>Detail indikator ↗</a></div>
       <details className="dash-history"><summary>Tabel histori ({rows.length} observasi)</summary><div className="dash-table-scroll" role="region" tabIndex={0} aria-label="Tabel histori"><table><caption>Periode observasi, bukan jurnal revisi immutable</caption><thead><tr><th>Periode</th><th>Nilai</th><th>Satuan</th><th>Sumber / jenis</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i}><th scope="row"><button type="button" className="dash-text-button" onClick={()=>selectPoint(i)}>{row.period}</button></th><td>{formatDecimal(row.value)}</td><td>{row.unit}</td><td>{row.sourceId??'Belum tersedia'} / {row.dataType??'Belum tersedia'}</td></tr>)}</tbody></table></div></details>
       <p role="status" className="dash-chart-description">{exportStatus}</p>
+      <EconomicInterpretation code={code} year={year} />
     </div>
   </section>
 }

@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET
 
 from indicators import bps
+from indicators.interpretation import build_interpretation
 from indicators.models import Indicator, Observation, Source
 from indicators.provenance import matching_raw, public_source_url, source_trace_parameters
 from indicators.storage import verified_raw_bytes
@@ -425,6 +426,27 @@ def indicator_trend(request, code: str):
             "note": note,
         }
     )
+
+
+@require_GET
+def indicator_interpretation(request, code: str):
+    """
+    GET /api/indicators/<code>/interpretation/
+
+    Query params:
+      year (int) - optional filter tahun pengamatan
+
+    Mengembalikan fakta terstruktur untuk interpretasi tren indikator:
+    nilai terbaru, perubahan QoQ/YoY, arah tren, dan klasifikasi kondisi.
+    Semua angka berasal dari observasi published yang sudah direview.
+    Tidak menghitung angka baru.
+    """
+    raw_year = request.GET.get("year", "").strip()
+    if raw_year and (not raw_year.isdigit() or int(raw_year) < 1):
+        return json_error("Parameter 'year' harus berupa angka bulat positif.", status=400)
+    year = int(raw_year) if raw_year else None
+    result = build_interpretation(code, year=year)
+    return json_success(result)
 
 
 # ---------------------------------------------------------------------------
