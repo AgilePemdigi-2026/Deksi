@@ -1,7 +1,6 @@
 # DEKSI (Deteksi Ekonomi Indonesia)
 
-DEKSI adalah aplikasi web untuk memantau dan menganalisis indikator ekonomi Indonesia. Proyek ini dikembangkan sebagai bagian dari Praktikum Pembangunan Perangkat Lunak oleh Kelompok AgilePemdigi-2026.
-
+DEKSI adalah aplikasi web untuk memantau dan menganalisis indikator ekonomi Indonesia. Proyek ini dikembangkan sebagai bagian dari Praktikum Pembangunan Perangkat Lunak oleh Kelompok 1 PPL PRAK
 ## Teknologi
 
 Backend menggunakan Python dan Django. Frontend menggunakan React dengan TypeScript yang dibangun menggunakan Vite. Pemeriksaan kode frontend menggunakan Oxlint, sedangkan backend menggunakan Ruff.
