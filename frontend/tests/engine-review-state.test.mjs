@@ -24,3 +24,16 @@ test('only exact request and audit bindings confirm a decision; fresh status is 
   assert.equal(state.matchesStoredDecision(marker,{...row,review:null}),false)
   assert.equal(state.matchesStoredDecision(marker,{...row,review:{...marker,decision:'rejected'}}),false)
 })
+
+test('expert identity survives recovery and a different economist never confirms the submitted review',()=>{
+  const expertReview={expertName:'Ekonom Uji',reviewedOn:'2025-04-02',confirmed:true}
+  const pending={...marker,expertReview}, storage=memory()
+  state.savePendingReview(storage,pending)
+  assert.deepEqual(state.loadPendingReview(storage),pending)
+  const audit={...marker,expertReview:{...expertReview,recordedAt:'2025-04-03T00:00:00Z',contentDigest:marker.contentDigest,resultDigest:marker.resultDigest}}
+  const row={...marker,status:'approved',current:true,review:audit}
+  assert.equal(state.matchesStoredDecision(pending,row),true)
+  assert.equal(state.matchesStoredDecision(pending,{...row,review:{...audit,expertReview:null}}),false)
+  assert.equal(state.matchesStoredDecision(pending,{...row,review:{...audit,expertReview:{...audit.expertReview,expertName:'Ekonom Berbeda'}}}),false)
+  assert.throws(()=>state.savePendingReview(storage,{...pending,expertReview:{...expertReview,expertName:'Ekonom Berbeda'}}))
+})

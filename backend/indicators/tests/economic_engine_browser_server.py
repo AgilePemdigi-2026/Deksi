@@ -25,6 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--scratch', required=True, type=Path)
     parser.add_argument('--state-dir', required=True, type=Path)
+    parser.add_argument('--ai-review-test', action='store_true', help='Enable disposable synthetic AI integration only')
     args = parser.parse_args()
     scratch, state = args.scratch.resolve(), args.state_dir.resolve()
     if state == scratch or not state.is_relative_to(scratch):
@@ -60,6 +61,20 @@ def main():
                 fixture = EconomicEngineTests()
                 fixture.setUp()
                 try:
+                    ai_calls = []
+                    if args.ai_review_test:
+                        from django.contrib.auth.models import Permission
+                        from indicators.models import PublicEngineAIRequest, PublicEngineAIReview, PublicEngineAIDailyUsage
+                        from indicators.public_engine_ai import run_once
+                        import httpx
+                        settings.DEKSI_PUBLIC_ENGINE_AI_ENABLED = True
+                        settings.DEKSI_ENGINE_AI_DAILY_LIMIT = 3
+                        settings.DEKSI_PUBLIC_ENGINE_AI_MODEL = 'gemini-synthetic-test'
+                        os.environ['GEMINI_API_KEY'] = 'SYNTHETIC-NOT-A-REAL-KEY'
+                        fixture.reviewer.is_staff = True
+                        fixture.reviewer.set_password(os.environ['DEKSI_AI_BROWSER_PASSWORD'])
+                        fixture.reviewer.save(update_fields=['is_staff', 'password'])
+                        fixture.reviewer.user_permissions.add(Permission.objects.get(codename='review_publicengineairequest'))
                     fixture.source.source_name = fixture.source.institution = 'SYNTHETIC QA ONLY'
                     fixture.source.primary_url = 'https://example.test'
                     fixture.source.save(update_fields=['source_name', 'institution', 'primary_url'])
@@ -79,6 +94,23 @@ def main():
                     def app(environ, start_response):
                         nonlocal mode
                         path = environ.get('PATH_INFO', '')
+                        if args.ai_review_test and path == '/__engine_qa/ai-state' and environ.get('REQUEST_METHOD') == 'GET':
+                            return respond(start_response, {'synthetic': True, 'providerPosts': len(ai_calls),
+                                'requests': PublicEngineAIRequest.objects.count(), 'reviews': PublicEngineAIReview.objects.count(),
+                                'quotaReservations': sum(PublicEngineAIDailyUsage.objects.values_list('count', flat=True)),
+                                'values': {code: str(row.value) for code, row in rows.items()}})
+                        if args.ai_review_test and path == '/__engine_qa/process-ai' and environ.get('REQUEST_METHOD') == 'POST':
+                            def handle(request):
+                                ai_calls.append('synthetic_completion')
+                                package = json.loads(json.loads(request.content)['messages'][1]['content'])
+                                narrative = {'summary': 'SYNTHETIC QA: Belanja dan pembentukan aset dibandingkan dengan total PDB.',
+                                    'meaning': 'Porsi ini bukan pertumbuhan ekonomi atau pendapatan setiap keluarga.',
+                                    'comparison': None, 'limitations': 'Penyebab perubahan belum dapat disimpulkan.',
+                                    'factRefs': [f'metrics.{key}' for key in package['metrics']]}
+                                return httpx.Response(200, json={'model': 'gemini-synthetic-test', 'choices': [
+                                    {'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(narrative)}}]})
+                            row = run_once(transport=httpx.MockTransport(handle))
+                            return respond(start_response, {'synthetic': True, 'status': row.status if row else None})
                         if path == '/__engine_qa/mode':
                             choice = parse_qs(environ.get('QUERY_STRING', '')).get('name', [''])[0]
                             if choice not in {'ready', 'zero', 'changed', 'raw-missing', 'pending', 'empty', 'error', 'malformed'}:

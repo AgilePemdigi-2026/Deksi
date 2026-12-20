@@ -39,32 +39,34 @@ test('local narrative preview has a visible loading panel while preserving both 
   assert.match(html, /55,00/)
 })
 
-test('dashboard shows a saved plain-language AI explanation without a generation action', () => {
+test('dashboard mounts explicit AI requests with an unreviewed disclaimer, never a fabricated provider answer', () => {
   const data = client.parseGdp(engineFixture())
   const before = JSON.stringify(data)
   const html = render({ data })
   assert.match(html, /Penjelasan AI/)
-  assert.match(html, /Teks ini disusun dengan bantuan AI dan belum diverifikasi oleh ahli\./)
-  assert.match(html, /PMTB adalah pengeluaran untuk aset/)
-  assert.match(html, /Konsumsi rumah tangga adalah belanja masyarakat/)
-  assert.match(html, /Penjelasan umum yang disimpan di aplikasi/)
-  assert.doesNotMatch(html, /Lihat penjelasan sederhana|Periksa status tersimpan|Disetujui Admin/)
+  assert.match(html, /belum ditinjau oleh ahli ekonomi/)
+  assert.match(html, /Lihat penjelasan AI/)
+  assert.doesNotMatch(html, /PMTB adalah pengeluaran untuk aset|Konsumsi rumah tangga adalah belanja masyarakat|Penjelasan umum yang disimpan/)
+  assert.doesNotMatch(html, /Disetujui Admin|Narasi yang disetujui/)
   assert.match(html, /30,00/)
   assert.match(html, /55,00/)
   assert.equal(JSON.stringify(data), before)
 })
 
-test('saved explanation does not describe unavailable metrics or appear during loading and errors', () => {
+test('AI request stays unavailable for missing inputs and does not appear during loading or errors', () => {
   const data = client.parseGdp(engineFixture())
   data.metrics.household_consumption_share.available = false
   data.metrics.household_consumption_share.value = null
   const html = render({ data })
-  assert.match(html, /PMTB adalah pengeluaran untuk aset/)
+  assert.match(html, /Lihat penjelasan AI/)
   assert.doesNotMatch(html, /Konsumsi rumah tangga adalah belanja masyarakat/)
   data.metrics.pmtb_share.available = false
   data.metrics.pmtb_share.value = null
-  for (const props of [{ data }, { data: { metrics: {} } }, { data, loading: true }, { data, error: true }]) {
-    assert.doesNotMatch(render(props), /Teks ini disusun dengan bantuan AI/)
+  assert.doesNotMatch(render({ data }), /Lihat penjelasan AI/)
+  assert.doesNotMatch(render({ data: { metrics: {} } }), /Lihat penjelasan AI/)
+  const available = client.parseGdp(engineFixture())
+  for (const props of [{ data: available, loading: true }, { data: available, error: true }]) {
+    assert.doesNotMatch(render(props), /belum ditinjau oleh ahli ekonomi/)
   }
 })
 

@@ -20,6 +20,12 @@ class PublicEngineAITests(TransactionTestCase):
         return self.client.post('/api/public-engine-ai/requests/', json.dumps(body), content_type='application/json',
                                 HTTP_X_CSRFTOKEN=self.csrf)
 
+    def post_review(self, request_id, digest, decision, expert_review):
+        return self.client.post(f'/api/admin/public-engine-ai/{request_id}/review/',
+            json.dumps({'contentDigest': digest, 'decision': decision, 'notes': '',
+                        'expertReview': expert_review}), content_type='application/json',
+            HTTP_X_CSRFTOKEN=self.csrf)
+
     def test_public_click_queues_idempotently_but_never_generates_in_request(self):
         with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
                 'availableMetrics': {'pmtb_share': {'value': '20.00', 'resultDigest': 'a' * 64}},
@@ -34,6 +40,99 @@ class PublicEngineAITests(TransactionTestCase):
         self.assertEqual(again.json()['request']['requestKey'], first.json()['request']['requestKey'])
         provider.assert_not_called()
         self.assertEqual(snapshot.call_count, 1)
+
+    def test_explicit_retry_creates_one_new_attempt_without_rewriting_failed_history(self):
+        from indicators.public_engine_ai import PublicEngineAIError, calculate_snapshot, create_request, retry_request
+        from indicators.models import PublicEngineAIRequest, PublicEngineAIDailyUsage
+        from pathlib import Path
+        metrics = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())['metrics']
+        with patch('indicators.public_engine_ai.calculate_gdp_shares', return_value=metrics), \
+                patch('indicators.public_engine_ai.call_provider') as provider:
+            old, _ = create_request(uuid.uuid4(), '2025-03-31')
+            old.status, old.error_code = 'failed', 'stale_input'
+            old.save(update_fields=['status', 'error_code'])
+            old.refresh_from_db()
+            before = PublicEngineAIRequest.objects.filter(pk=old.pk).values().get()
+            preview, created = retry_request(old.pk)
+            self.assertFalse(created)
+            self.assertEqual(preview.pk, old.pk)
+            self.assertEqual(PublicEngineAIRequest.objects.count(), 1)
+            fresh, created = retry_request(old.pk, confirm=True)
+            self.assertTrue(created)
+            self.assertNotEqual(fresh.pk, old.pk)
+            self.assertEqual(fresh.attempt, old.attempt + 1)
+            self.assertEqual(fresh.status, 'queued')
+            self.assertIsNone(fresh.narrative)
+            self.assertEqual(fresh.input_digest, calculate_snapshot('2025-03-31')['inputDigest'])
+            self.assertEqual(PublicEngineAIRequest.objects.filter(pk=old.pk).values().get(), before)
+            reused, created = create_request(uuid.uuid4(), '2025-03-31')
+            self.assertFalse(created)
+            self.assertEqual(reused.pk, fresh.pk)
+            with self.assertRaises(PublicEngineAIError) as blocked:
+                retry_request(old.pk, confirm=True)
+            self.assertEqual(blocked.exception.code, 'retry_conflict')
+            self.assertEqual(PublicEngineAIRequest.objects.count(), 2)
+            self.assertEqual(sum(PublicEngineAIDailyUsage.objects.values_list('count', flat=True)), 2)
+            provider.assert_not_called()
+
+    def test_retry_blocks_unknown_active_stale_and_exhausted_quota_without_dispatch(self):
+        from pathlib import Path
+        from indicators.public_engine_ai import PublicEngineAIError, create_request, retry_request
+        from indicators.models import PublicEngineAIRequest, PublicEngineAIDailyUsage
+        metrics = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())['metrics']
+        with patch('indicators.public_engine_ai.calculate_gdp_shares', return_value=metrics), \
+                patch('indicators.public_engine_ai.call_provider') as provider:
+            row, _ = create_request(uuid.uuid4(), '2025-03-31')
+            for status in ('unknown', 'queued', 'running', 'ready', 'approved', 'rejected'):
+                PublicEngineAIRequest.objects.filter(pk=row.pk).update(status=status, error_code='provider_error')
+                with self.subTest(status=status), self.assertRaises(PublicEngineAIError) as denied:
+                    retry_request(row.pk, confirm=True)
+                self.assertEqual(denied.exception.code, 'retry_not_allowed')
+            PublicEngineAIRequest.objects.filter(pk=row.pk).update(status='failed')
+            with override_settings(DEKSI_ENGINE_AI_DAILY_LIMIT=1), self.assertRaises(PublicEngineAIError) as quota:
+                retry_request(row.pk, confirm=True)
+            self.assertEqual(quota.exception.code, 'daily_limit')
+            with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                    'inputDigest': 'f' * 64, 'resultDigest': row.result_digest}), self.assertRaises(PublicEngineAIError) as stale:
+                retry_request(row.pk, confirm=True)
+            self.assertEqual(stale.exception.code, 'stale_input')
+            PublicEngineAIRequest.objects.create(period_end='2025-06-30', input_digest='f' * 64,
+                result_digest='a' * 64, snapshot={'period': 'Q2 2025'})
+            with self.assertRaises(PublicEngineAIError) as busy:
+                retry_request(row.pk, confirm=True)
+            self.assertEqual(busy.exception.code, 'busy')
+            self.assertEqual(PublicEngineAIRequest.objects.count(), 2)
+            self.assertEqual(sum(PublicEngineAIDailyUsage.objects.values_list('count', flat=True)), 1)
+            provider.assert_not_called()
+
+    def test_retry_command_defaults_to_preview_and_requires_the_exact_confirm_flag(self):
+        import io
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        from django.core.management import call_command
+        from indicators.public_engine_ai import create_request
+        from indicators.management.commands.retry_public_engine_ai import Command
+        from django.core.management.base import CommandError
+        from indicators.models import PublicEngineAIRequest
+        metrics = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())['metrics']
+        with patch('indicators.public_engine_ai.calculate_gdp_shares', return_value=metrics), \
+                patch('indicators.public_engine_ai.call_provider') as provider:
+            row, _ = create_request(uuid.uuid4(), '2025-03-31')
+            row.status, row.error_code = 'failed', 'stale_input'
+            row.save(update_fields=['status', 'error_code'])
+            preview = io.StringIO()
+            call_command('retry_public_engine_ai', request_id=row.pk, stdout=preview)
+            self.assertFalse(json.loads(preview.getvalue())['created'])
+            self.assertEqual(PublicEngineAIRequest.objects.count(), 1)
+            with redirect_stderr(io.StringIO()), self.assertRaises(CommandError):
+                Command().create_parser('manage.py', 'retry_public_engine_ai').parse_args(['--request-id', str(row.pk), '--conf'])
+            output = io.StringIO()
+            call_command('retry_public_engine_ai', request_id=row.pk, confirm=True, stdout=output)
+            result = json.loads(output.getvalue())
+            self.assertTrue(result['created'])
+            self.assertFalse(result['providerCalledByCommand'])
+            self.assertEqual(PublicEngineAIRequest.objects.count(), 2)
+            provider.assert_not_called()
 
     def test_public_read_hides_unapproved_and_requires_exact_metric_digest(self):
         from indicators.public_engine_ai import create_request
@@ -60,6 +159,87 @@ class PublicEngineAITests(TransactionTestCase):
         self.assertEqual(response.json()['request']['resultDigest'], 'a' * 64)
         self.assertEqual(response.json()['request']['metricsBinding'], {
             'pmtb_share': {'inputDigest': 'c' * 64, 'resultDigest': 'a' * 64}})
+
+    def test_ready_current_narrative_is_public_before_expert_review(self):
+        from indicators.models import PublicEngineAIRequest
+        from indicators.public_engine_ai import _review_digest
+        row = PublicEngineAIRequest.objects.create(
+            period_end='2025-03-31', input_digest='b' * 64, result_digest='a' * 64,
+            status=PublicEngineAIRequest.Status.READY,
+            snapshot={'period': 'Q1 2025', 'availableMetrics': {
+                'pmtb_share': {'inputDigest': 'c' * 64, 'resultDigest': 'a' * 64}}},
+            narrative={'summary': 'Penjelasan hasil sintetis.'})
+        with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                'inputDigest': row.input_digest, 'resultDigest': row.result_digest}):
+            response = self.client.get(f'/api/public-engine-ai/requests/{row.request_key}/')
+        body = response.json()['request']
+        self.assertEqual(body['status'], 'ready')
+        self.assertEqual(body['contentDigest'], _review_digest(row))
+        self.assertEqual(body['narrative'], row.narrative)
+        self.assertIsNone(body['expertReview'])
+
+    def test_approval_requires_valid_expert_metadata_and_never_creates_a_partial_audit(self):
+        from django.utils import timezone
+        from indicators.models import PublicEngineAIRequest, PublicEngineAIReview
+        from indicators.public_engine_ai import _review_digest
+        row = PublicEngineAIRequest.objects.create(period_end='2025-03-31', input_digest='b' * 64,
+            result_digest='a' * 64, status='ready', snapshot={'period': 'Q1 2025'},
+            narrative={'summary': 'Teks sintetis.'})
+        digest = _review_digest(row)
+        self.client.force_login(self.admin)
+        today = timezone.localdate().isoformat()
+        invalid = [None, {}, {'expertName': '', 'reviewedOn': today, 'confirmed': True},
+            {'expertName': '   ', 'reviewedOn': today, 'confirmed': True},
+            {'expertName': '<img>', 'reviewedOn': today, 'confirmed': True},
+            {'expertName': 'Nama\x1f', 'reviewedOn': today, 'confirmed': True},
+            {'expertName': 'Nama&Co', 'reviewedOn': today, 'confirmed': True},
+            {'expertName': ' Nama ', 'reviewedOn': today, 'confirmed': True},
+            {'expertName': 'x' * 121, 'reviewedOn': today, 'confirmed': True},
+            {'expertName': 'Nama', 'reviewedOn': '2025-02-29', 'confirmed': True},
+            {'expertName': 'Nama', 'reviewedOn': '2099-01-01', 'confirmed': True},
+            {'expertName': 'Nama', 'reviewedOn': today, 'confirmed': False}]
+        with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                'inputDigest': row.input_digest, 'resultDigest': row.result_digest}):
+            for metadata in invalid:
+                with self.subTest(metadata=metadata):
+                    response = self.post_review(row.pk, digest, 'approved', metadata)
+                    self.assertEqual(response.status_code, 400)
+        self.assertEqual(PublicEngineAIReview.objects.filter(request=row).count(), 0)
+        self.assertEqual(PublicEngineAIRequest.objects.get(pk=row.pk).status, 'ready')
+        valid = {'expertName': 'Nama Ekonom', 'reviewedOn': timezone.localdate().isoformat(), 'confirmed': True}
+        with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                'inputDigest': row.input_digest, 'resultDigest': row.result_digest}):
+            response = self.post_review(row.pk, digest, 'approved', valid)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(PublicEngineAIReview.objects.get(request=row).expert_name, 'Nama Ekonom')
+
+    def test_historical_approval_without_expert_review_can_be_reviewed_once(self):
+        from django.utils import timezone
+        from indicators.models import PublicEngineAIRequest, PublicEngineAIReview
+        from indicators.public_engine_ai import _review_digest
+        row = PublicEngineAIRequest.objects.create(period_end='2025-03-31', input_digest='b' * 64,
+            result_digest='a' * 64, status='approved', snapshot={'period': 'Q1 2025', 'availableMetrics': {
+                'pmtb_share': {'inputDigest': 'c' * 64, 'resultDigest': 'a' * 64}}},
+            narrative={'summary': 'Teks lama.'}, approved_result_digest='a' * 64,
+            approved_content_digest='')
+        digest = _review_digest(row)
+        PublicEngineAIReview.objects.create(request=row, result_digest=row.result_digest,
+            content_digest=digest, decision='approved', notes='Approval Admin historis', reviewed_by=self.admin)
+        self.client.force_login(self.admin)
+        with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                'inputDigest': row.input_digest, 'resultDigest': row.result_digest}):
+            historical = self.client.get(f'/api/public-engine-ai/requests/{row.request_key}/').json()['request']
+        self.assertIsNone(historical['expertReview'])
+        payload = {'expertName': 'Nama Ekonom', 'reviewedOn': timezone.localdate().isoformat(), 'confirmed': True}
+        with patch('indicators.public_engine_ai.calculate_snapshot', return_value={
+                'inputDigest': row.input_digest, 'resultDigest': row.result_digest}):
+            response = self.post_review(row.pk, digest, 'approved', payload)
+            self.assertEqual(response.status_code, 200)
+            public = self.client.get(f'/api/public-engine-ai/requests/{row.request_key}/').json()['request']
+            self.assertEqual(public['expertReview']['expertName'], 'Nama Ekonom')
+            again = self.post_review(row.pk, digest, 'approved', payload)
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(PublicEngineAIReview.objects.filter(request=row).count(), 2)
 
     def test_worker_is_disabled_by_default_and_does_not_claim_or_send(self):
         with override_settings(DEKSI_PUBLIC_ENGINE_AI_ENABLED=False):
@@ -254,7 +434,8 @@ class PublicEngineAITests(TransactionTestCase):
         self.assertEqual(response.status_code, 403)
         self.client.force_login(self.admin)
         response = self.client.post('/api/admin/public-engine-ai/1/review/',
-            json.dumps({'contentDigest': 'a' * 64, 'decision': 'approved', 'notes': ''}),
+            json.dumps({'contentDigest': 'a' * 64, 'decision': 'approved', 'notes': '',
+                        'expertReview': {'expertName': 'Dr. Contoh', 'reviewedOn': '2026-12-20', 'confirmed': True}}),
             content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf)
         self.assertEqual(response.status_code, 404)
 
@@ -301,6 +482,7 @@ class PublicEngineAITests(TransactionTestCase):
         self.assertEqual(body['contentDigest'], digest)
         self.assertEqual(body['review']['contentDigest'], digest)
         self.assertEqual(body['review']['decision'], 'approved')
+        self.assertIsNone(body['review']['expertReview'])
         self.assertFalse(body['current'])
         self.assertEqual(body['review']['notes'], 'synthetic review')
         self.assertNotIn('reviewedBy', body['review'])
@@ -345,6 +527,7 @@ class PublicEngineAITests(TransactionTestCase):
     def test_partial_metric_queue_worker_review_and_public_read(self):
         from pathlib import Path
         import httpx
+        from indicators.models import PublicEngineAIReview
         from indicators.public_engine_ai import run_once
         packet = json.loads((Path(__file__).parent / 'fixtures/engine_gdp_preview.json').read_text())
         metrics = {'pmtb_share': packet['metrics']['pmtb_share']}
@@ -366,15 +549,29 @@ class PublicEngineAITests(TransactionTestCase):
             self.assertEqual(worker.status, 'ready')
             public = self.client.get(f'/api/public-engine-ai/requests/{key}/').json()['request']
             self.assertEqual(public['status'], 'ready')
-            self.assertNotIn('narrative', public)
+            self.assertEqual(public['narrative'], output)
+            self.assertIsNone(public['expertReview'])
             self.client.force_login(self.admin)
             queue = self.client.get('/api/admin/public-engine-ai/').json()['items']
             self.assertEqual(len(queue), 1)
             review = self.client.post(f'/api/admin/public-engine-ai/{worker.pk}/review/',
-                json.dumps({'contentDigest': queue[0]['contentDigest'], 'decision': 'approved', 'notes': ''}),
+                json.dumps({'contentDigest': queue[0]['contentDigest'], 'decision': 'approved', 'notes': '',
+                    'expertReview': {'expertName': 'Dr. Contoh', 'reviewedOn': '2026-12-20', 'confirmed': True}}),
                 content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf)
             self.assertEqual(review.status_code, 200)
             public = self.client.get(f'/api/public-engine-ai/requests/{key}/').json()['request']
             self.assertEqual(public['narrative'], output)
             self.assertEqual(set(public['metricsBinding']), {'pmtb_share'})
+            self.assertEqual(public['expertReview']['expertName'], 'Dr. Contoh')
+            self.assertEqual(public['expertReview']['reviewedOn'], '2026-12-20')
+            self.assertEqual(public['expertReview']['contentDigest'], queue[0]['contentDigest'])
+            queue_after = self.client.get('/api/admin/public-engine-ai/').json()['items']
+            self.assertEqual(queue_after[0]['status'], 'approved')
+            withdrawal = self.client.post(f'/api/admin/public-engine-ai/{worker.pk}/review/',
+                json.dumps({'contentDigest': queue[0]['contentDigest'], 'decision': 'rejected', 'notes': 'Penarikan',
+                            'expertReview': None}), content_type='application/json', HTTP_X_CSRFTOKEN=self.csrf)
+            self.assertEqual(withdrawal.status_code, 200)
+            self.assertEqual(withdrawal.json()['status'], 'rejected')
+            self.assertIsNone(self.client.get(f'/api/public-engine-ai/requests/{key}/').json()['request'].get('narrative'))
+            self.assertEqual(PublicEngineAIReview.objects.filter(request=worker).count(), 2)
             self.assertEqual(len(calls), 1)
