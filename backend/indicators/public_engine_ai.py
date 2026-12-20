@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import uuid
 from datetime import date
 
@@ -50,6 +51,16 @@ def calculate_snapshot(quarter):
     return snapshot
 
 
+def _reserve_daily_usage():
+    limit = min(MAX_DAILY_HARD_CAP, max(0, int(getattr(settings, 'DEKSI_ENGINE_AI_DAILY_LIMIT', 0))))
+    if limit == 0:
+        raise PublicEngineAIError('quota_disabled', 503)
+    today = timezone.localdate()
+    PublicEngineAIDailyUsage.objects.get_or_create(day=today)
+    if not PublicEngineAIDailyUsage.objects.filter(day=today, count__lt=limit).update(count=F('count') + 1):
+        raise PublicEngineAIError('daily_limit', 429)
+
+
 def create_request(request_key, quarter):
     if not getattr(settings, 'DEKSI_PUBLIC_ENGINE_AI_ENABLED', False):
         raise PublicEngineAIError('disabled', 503)
@@ -70,30 +81,70 @@ def create_request(request_key, quarter):
         raise
     except (ValueError, TypeError, AttributeError):
         raise PublicEngineAIError('invalid_request') from None
-    existing = PublicEngineAIRequest.objects.filter(period_end=quarter, input_digest=snapshot['inputDigest']).first()
+    existing = PublicEngineAIRequest.objects.filter(period_end=quarter, input_digest=snapshot['inputDigest']).order_by('-attempt').first()
     if existing:
         return existing, False
-    limit = min(MAX_DAILY_HARD_CAP, max(0, int(getattr(settings, 'DEKSI_ENGINE_AI_DAILY_LIMIT', 0))))
-    if limit == 0:
-        raise PublicEngineAIError('quota_disabled', 503)
-    today = timezone.localdate()
     try:
         with transaction.atomic():
-            PublicEngineAIDailyUsage.objects.get_or_create(day=today)
-            changed = PublicEngineAIDailyUsage.objects.filter(day=today, count__lt=limit).update(count=F('count') + 1)
-            if not changed:
-                raise PublicEngineAIError('daily_limit', 429)
+            _reserve_daily_usage()
             row = PublicEngineAIRequest.objects.create(request_key=key, input_digest=snapshot['inputDigest'],
                 result_digest=snapshot['resultDigest'], period_end=quarter, snapshot=snapshot)
         return row, True
     except IntegrityError:
-        existing = PublicEngineAIRequest.objects.filter(period_end=quarter, input_digest=snapshot['inputDigest']).first()
+        existing = PublicEngineAIRequest.objects.filter(period_end=quarter, input_digest=snapshot['inputDigest']).order_by('-attempt').first()
         if existing:
             return existing, False
         existing = PublicEngineAIRequest.objects.filter(request_key=key).first()
         if existing and existing.input_digest == snapshot['inputDigest']:
             return existing, False
         raise PublicEngineAIError('request_conflict', 409) from None
+
+
+def retry_request(request_id, *, confirm=False):
+    """Operator-only new attempt. No endpoint or worker calls this automatically."""
+    if type(confirm) is not bool:
+        raise PublicEngineAIError('invalid_request')
+    if not getattr(settings, 'DEKSI_PUBLIC_ENGINE_AI_ENABLED', False):
+        raise PublicEngineAIError('disabled', 503)
+    with transaction.atomic():
+        row = PublicEngineAIRequest.objects.select_for_update().filter(pk=request_id).first()
+        if row is None:
+            raise PublicEngineAIError('not_found', 404)
+        latest = PublicEngineAIRequest.objects.filter(period_end=row.period_end,
+            input_digest=row.input_digest).order_by('-attempt').first()
+        if latest.pk != row.pk:
+            raise PublicEngineAIError('retry_conflict', 409)
+        if row.status != PublicEngineAIRequest.Status.FAILED or row.error_code.split('.')[0] not in {
+                'stale_input', 'provider_error', 'invalid_output', 'unconfigured'}:
+            raise PublicEngineAIError('retry_not_allowed', 409)
+        if PublicEngineAIRequest.objects.filter(status__in=('queued', 'running')).exists():
+            raise PublicEngineAIError('busy', 409)
+        snapshot = calculate_snapshot(row.period_end.isoformat())
+        if snapshot['inputDigest'] != row.input_digest or snapshot['resultDigest'] != row.result_digest:
+            raise PublicEngineAIError('stale_input', 409)
+        if not confirm:
+            return row, False
+        _reserve_daily_usage()
+        fresh = PublicEngineAIRequest.objects.create(period_end=row.period_end, snapshot=snapshot,
+            input_digest=row.input_digest, result_digest=row.result_digest, attempt=row.attempt + 1)
+        return fresh, True
+
+
+def _expert_review_from_audit(row, review):
+    if (review is None or review.decision != 'approved' or not review.expert_name
+            or review.expert_reviewed_on is None or review.content_digest != _review_digest(row)
+            or review.result_digest != row.result_digest
+            or row.approved_result_digest != row.result_digest
+            or row.approved_content_digest != review.content_digest):
+        return None
+    return {'expertName': review.expert_name, 'reviewedOn': review.expert_reviewed_on.isoformat(),
+            'recordedAt': review.reviewed_at.isoformat(), 'contentDigest': review.content_digest,
+            'resultDigest': review.result_digest}
+
+
+def _expert_review(row):
+    review = row.reviews.order_by('-reviewed_at', '-pk').first()
+    return _expert_review_from_audit(row, review)
 
 
 def serialize_public(row):
@@ -104,12 +155,13 @@ def serialize_public(row):
     if current['inputDigest'] != row.input_digest or current['resultDigest'] != row.result_digest:
         return {'requestKey': str(row.request_key), 'status': 'stale', 'period': row.snapshot['period']}
     result = {'requestKey': str(row.request_key), 'status': row.status, 'period': row.snapshot['period']}
-    if (row.status == PublicEngineAIRequest.Status.APPROVED
-            and row.approved_result_digest == row.result_digest
-            and row.approved_content_digest == _review_digest(row)):
+    if (row.status in (PublicEngineAIRequest.Status.READY, PublicEngineAIRequest.Status.APPROVED)
+            and row.narrative is not None):
         bindings = {key: {'inputDigest': value['inputDigest'], 'resultDigest': value['resultDigest']}
                     for key, value in row.snapshot['availableMetrics'].items()}
-        result.update(resultDigest=row.result_digest, metricsBinding=bindings, narrative=row.narrative)
+        result.update(resultDigest=row.result_digest, contentDigest=_review_digest(row),
+                      metricsBinding=bindings, narrative=row.narrative,
+                      expertReview=_expert_review(row) if row.status == PublicEngineAIRequest.Status.APPROVED else None)
     return result
 
 
@@ -170,11 +222,31 @@ def run_once(*, transport=None):
     return PublicEngineAIRequest.objects.get(pk=row.pk)
 
 
-def review_request(user, request_id, *, result_digest, decision, notes=''):
+def review_request(user, request_id, *, result_digest, decision, notes='', expert_review=None):
     if not (user.is_authenticated and user.is_active and user.is_staff
             and user.has_perm('indicators.review_publicengineairequest')):
         raise PermissionDenied
     if decision not in ('approved', 'rejected') or not isinstance(notes, str) or len(notes) > 500:
+        raise PublicEngineAIError('invalid_request')
+    expert_name = ''
+    reviewed_on = None
+    if decision == 'approved':
+        if (type(expert_review) is not dict or set(expert_review) != {'expertName', 'reviewedOn', 'confirmed'}
+                or expert_review.get('confirmed') is not True):
+            raise PublicEngineAIError('invalid_request')
+        expert_name = expert_review.get('expertName')
+        reviewed_on_text = expert_review.get('reviewedOn')
+        if (type(expert_name) is not str or not expert_name.strip() or expert_name != expert_name.strip()
+                or len(expert_name) > 120 or re.search(r'[\x00-\x1f\x7f<>&]', expert_name)
+                or type(reviewed_on_text) is not str):
+            raise PublicEngineAIError('invalid_request')
+        try:
+            reviewed_on = date.fromisoformat(reviewed_on_text)
+        except ValueError:
+            raise PublicEngineAIError('invalid_request') from None
+        if reviewed_on.isoformat() != reviewed_on_text or reviewed_on > timezone.localdate():
+            raise PublicEngineAIError('invalid_request')
+    elif expert_review is not None:
         raise PublicEngineAIError('invalid_request')
     with transaction.atomic():
         row = PublicEngineAIRequest.objects.select_for_update().filter(pk=request_id).first()
@@ -184,12 +256,16 @@ def review_request(user, request_id, *, result_digest, decision, notes=''):
             current = calculate_snapshot(row.period_end.isoformat())
         except (PublicEngineAIError, ValueError, TypeError):
             raise PublicEngineAIError('review_conflict', 409) from None
-        if (row.status != PublicEngineAIRequest.Status.READY or _review_digest(row) != result_digest
+        if (row.status not in (PublicEngineAIRequest.Status.READY, PublicEngineAIRequest.Status.APPROVED)
+                or (decision == 'approved' and row.status == PublicEngineAIRequest.Status.APPROVED
+                    and _expert_review(row) is not None)
+                or _review_digest(row) != result_digest
                 or current['inputDigest'] != row.input_digest or current['resultDigest'] != row.result_digest):
             raise PublicEngineAIError('review_conflict', 409)
         PublicEngineAIReview.objects.create(request=row, result_digest=row.result_digest,
                                             content_digest=result_digest, decision=decision,
-                                            notes=notes, reviewed_by=user)
+                                            notes=notes, reviewed_by=user,
+                                            expert_name=expert_name, expert_reviewed_on=reviewed_on)
         row.status = PublicEngineAIRequest.Status.APPROVED if decision == 'approved' else PublicEngineAIRequest.Status.REJECTED
         row.approved_result_digest = row.result_digest if decision == 'approved' else ''
         row.approved_content_digest = result_digest if decision == 'approved' else ''

@@ -22,7 +22,7 @@ const sharedKey = 'deff8cb8-4a5c-4f8f-8e23-5b277165f9c0'
 const narrative = { summary: 'SYNTHETIC QA: <img src=x onerror=alert(1)>', meaning: 'Porsi terhadap total PDB, bukan pertumbuhan.', limitations: 'SYNTHETIC QA: belum ada verifikasi independen.', comparison: null, factRefs: available.map(([id]) => `metrics.${id}`) }
 const counts = { csrf: 0, post: 0, get: 0 }
 const checks = [], errors = [], external = []
-let status = 'queued', mismatched = false, completed = false
+let status = 'queued', mismatched = false, reviewed = false, completed = false
 let chrome, ws, send, vite
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 function respond(res, body, code = 200) { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)) }
@@ -56,7 +56,8 @@ try {
           const metricsBinding = structuredClone(bindings)
           if (mismatched) metricsBinding.pmtb_share.resultDigest = 'f'.repeat(64)
           respond(res, { request: { requestKey: sharedKey, status, period: 'Q1 2025',
-            ...(status === 'approved' ? { resultDigest: 'a'.repeat(64), metricsBinding, narrative } : {}) } }); return
+            ...(['ready', 'approved'].includes(status) ? { resultDigest: 'a'.repeat(64), contentDigest: 'b'.repeat(64), metricsBinding, narrative,
+              expertReview: reviewed ? { expertName: 'Ekonom Uji Sintetis', reviewedOn: '2025-04-02', recordedAt: '2025-04-03T00:00:00Z', contentDigest: 'b'.repeat(64), resultDigest: 'a'.repeat(64) } : null } : {}) } }); return
         }
         if (route?.startsWith('/api/')) { respond(res, { code: 'unhandled_test_route' }, 404); return }
         next()
@@ -98,21 +99,25 @@ try {
   }
   await send('Page.enable'); await send('Runtime.enable'); await send('Fetch.enable', { patterns: [{ urlPattern: 'http*' }] })
   await send('Page.navigate', { url: origin + '/__qa' })
-  await wait('document.body.innerText.includes("Lihat penjelasan sederhana")')
+  await wait('document.body.innerText.includes("Lihat penjelasan AI")')
   assert.deepEqual(counts, { csrf: 0, post: 0, get: 0 }); checks.push('No API or generation on mount')
-  await click('Lihat penjelasan sederhana'); await wait('document.body.innerText.includes("Menunggu antrean")')
+  await click('Lihat penjelasan AI'); await wait('document.body.innerText.includes("Menunggu antrean")')
   assert.equal(counts.post, 1); checks.push('Pointer click queues once and accepts canonical shared UUID')
-  status = 'ready'; await click('Periksa status tersimpan'); await wait('document.body.innerText.includes("Menunggu review Admin")')
-  assert(!await js('document.body.innerText.includes("SYNTHETIC QA:")')); checks.push('Pending human review hides draft text')
-  status = 'approved'; await click('Periksa status tersimpan'); await wait('document.body.innerText.includes("SYNTHETIC QA:")')
+  status = 'ready'; await click('Periksa status tersimpan'); await wait('document.body.innerText.includes("SYNTHETIC QA:")')
+  assert(await js('document.body.innerText.includes("Belum ditinjau ahli") && document.body.innerText.includes("belum ditinjau oleh ahli ekonomi")'))
+  checks.push('Ready matching text is public immediately with an unreviewed disclaimer')
+  status = 'approved'; await click('Perbarui status tinjauan'); await wait('document.body.innerText.includes("Status tersimpan diperiksa ulang")')
+  assert(!await js('document.body.innerText.includes("Telah ditinjau ahli ekonomi")')); checks.push('Legacy Admin approval does not invent economist review')
+  reviewed = true; await click('Perbarui status tinjauan'); await wait('document.body.innerText.includes("Telah ditinjau ahli ekonomi")')
+  assert(await js('document.body.innerText.includes("Ekonom Uji Sintetis")'))
   assert.equal(await js('document.querySelectorAll("img,script[src=x]").length'), 0)
-  assert.equal(counts.post, 1); checks.push('Approved matching response displayed as escaped text; retries only GET')
-  await send('Page.navigate', { url: origin + '/__qa' }); await wait('document.body.innerText.includes("Lihat penjelasan sederhana")')
-  await click('Lihat penjelasan sederhana'); await wait('document.body.innerText.includes("SYNTHETIC QA:")')
+  assert.equal(counts.post, 1); checks.push('Version-bound economist badge and escaped text; status refresh only GET')
+  await send('Page.navigate', { url: origin + '/__qa' }); await wait('document.body.innerText.includes("Lihat penjelasan AI")')
+  await click('Lihat penjelasan AI'); await wait('document.body.innerText.includes("SYNTHETIC QA:")')
   assert.equal(counts.post, 2); checks.push('Second reader opens approved shared content with one click')
   mismatched = true
-  await send('Page.navigate', { url: origin + '/__qa' }); await wait('document.body.innerText.includes("Lihat penjelasan sederhana")')
-  await click('Lihat penjelasan sederhana'); await wait('document.body.innerText.includes("Status persetujuan diterima")')
+  await send('Page.navigate', { url: origin + '/__qa' }); await wait('document.body.innerText.includes("Lihat penjelasan AI")')
+  await click('Lihat penjelasan AI'); await wait('document.body.innerText.includes("Penjelasan tersimpan belum cocok")')
   assert(!await js('document.body.innerText.includes("SYNTHETIC QA:")')); checks.push('Same-period mismatched result identity fails closed')
   assert.deepEqual(errors, []); assert.deepEqual(external, []); completed = true
   console.log(JSON.stringify({ completed, syntheticApi: true, checks, counts, providerCalls: 0 }))

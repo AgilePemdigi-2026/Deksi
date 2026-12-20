@@ -1,0 +1,156 @@
+{
+  "base": "efe58a4351b0eadbf217128dcdc2210cf0594c5b",
+  "branch": "feat/ai-expert-review",
+  "pythonVersion": "3.14.7",
+  "sourceFileCount": 20,
+  "sha256": {
+    "backend/indicators/management/commands/retry_public_engine_ai.py": "2e398527bdf46a435c00187784298a7c3667d3cc877c8bdc46c8d27b47722b5e",
+    "backend/indicators/migrations/0028_public_engine_ai_expert_review.py": "ca16890087f66503a442fc6dc554f77293de32825989193fed70a7e88cbcec4e",
+    "backend/indicators/public_engine_ai.py": "05e11a8204c6d32133da453177ddef2a359bd72058912aa500fe99f8cec61ace",
+    "backend/indicators/public_engine_ai_model.py": "e4d04f0a97aef060180c5388d495fbbc3360c3f25c6e3450692e3944da107832",
+    "backend/indicators/public_engine_ai_views.py": "197e10b2fe13dded8ad79303c7f10ef37bf2a9a2265e63196ae1a43f9fbb2664",
+    "backend/indicators/tests/economic_engine_browser_server.py": "49365af9975ca70265c6028568d0549c93ebe9e695db4279117073a17905b818",
+    "backend/indicators/tests/test_engine_ai_integration.py": "3480b633f4eea929e13d1f9026cde7488307b6f1bd6d3f09d364c0d9492cdf90",
+    "backend/indicators/tests/test_public_engine_ai.py": "2b868d3d4c97c56d2d0d281e09714cbeaf4408d6b8492a78c2fde0bcad06695b",
+    "frontend/package.json": "93cd76fc4e37b2d271fcd989553f706911942e8e80ea85e7ccbfcaeff930d4b7",
+    "frontend/src/features/admin/AdminPublicEngineAIPage.tsx": "0d6f825aa6b96bf033061ed62e9db7f15358fac3d3e1d4e2e9c9734a5dc1c648",
+    "frontend/src/features/admin/engineReviewState.ts": "412d430001f2d7d4b2e04cd376d04affc0c5861ec44dff64690ac03b9c297285",
+    "frontend/src/features/dashboard/EconomicEngine.tsx": "29f3d59fd73bfaeb4fc291b6a2ff2b21df5cc651af39e72fb57456656a48de3a",
+    "frontend/src/features/dashboard/PublicEngineAIRequest.tsx": "a1ed02c9c721449f3d37fd4b46d4a728333c871b6eda3a828d37f0cab0dd10d5",
+    "frontend/src/features/dashboard/publicEngineAIClient.ts": "7d5632bff3b0308eb413e71414428f728c76303c7577af1733aea554a8b88821",
+    "frontend/tests/economic-engine.test.mjs": "c147019de3018190ce217e9d550012fac18f2c64acd976b34f975ca72ec519e3",
+    "frontend/tests/engine-ai-integration.browser.mjs": "44f042b7862d8dd9f2bf722641c2ee47973e012d76d8f781dacd5f11685b90f8",
+    "frontend/tests/engine-review-state.test.mjs": "b0c5018159222ade4566c261bec60db6dd8714c0de66e00db2b1c310859a6b53",
+    "frontend/tests/public-engine-ai.browser.mjs": "6e0ea3e388267bdde6458efe7f6f5d2e3e0c4c6cacc5e6e4399d3e797ddb9ddc",
+    "frontend/tests/public-engine-ai.test.mjs": "65199ee0fdc3e1a14257c11d0ed1784cb9f6317a9bd44b062ba520862822b06f",
+    "frontend/tests/unified-admin-review.browser.mjs": "549f6e8e330d32ad3c3e8e3957d9ade7197507919ea744a901f2fe08b3c3af4c"
+  },
+  "schemaVersion": "deksi.ai-expert-review-verification.v1",
+  "verificationDate": "2026-12-20",
+  "scope": "Local candidate, not publication, deployment or real Gemini acceptance",
+  "checks": {
+    "backendHermeticSQLite": {
+      "passed": 199,
+      "failed": 0,
+      "exitCode": 0,
+      "entrypoint": "backend/indicators/tests/run_engine_ai_tests.py",
+      "includes": [
+        "schema drift",
+        "0027 to 0028 upgrade with preserved legacy audit",
+        "explicit new attempt and preview/quota/unknown guards"
+      ]
+    },
+    "frontendPublicClientAndRecovery": {
+      "passed": 21,
+      "failed": 0,
+      "exitCode": 0,
+      "entrypoint": "npm run test:public-engine-ai"
+    },
+    "frontendEconomicEngine": {
+      "passed": 21,
+      "failed": 0,
+      "exitCode": 0,
+      "entrypoint": "npm run test:economic-engine"
+    },
+    "frontendLegacyNarrativeClient": {
+      "passed": 7,
+      "failed": 0,
+      "exitCode": 0,
+      "entrypoint": "npm run test:ai-narratives"
+    },
+    "syntheticPublicBrowser": {
+      "passedGroups": 7,
+      "exitCode": 0,
+      "entrypoint": "npm run test:public-engine-ai:browser",
+      "realProviderCalls": 0
+    },
+    "syntheticUnifiedAdminBrowser": {
+      "passedGroups": 11,
+      "exitCode": 0,
+      "entrypoint": "npm run test:admin-analysis:browser",
+      "realProviderCalls": 0,
+      "includesLegacyMarkerRecoveryWithoutFalseExpertClaim": true
+    },
+    "realBrowserToDisposableDjango": {
+      "passedGroups": 5,
+      "exitCode": 0,
+      "entrypoint": "npm run test:public-engine-ai:integration",
+      "actualReceipt": {
+        "passed": true,
+        "checks": [
+          "Public mount reads real deterministic fixture API without queueing or inference",
+          "Real public POST -> worker with fake Gemini transport -> ready text readable before Admin review",
+          "Real authenticated CSRF-protected economist-review POST and exact audit readback",
+          "Real public result carries version-bound expert identity, not invented from Admin approval",
+          "Withdrawal hides public narrative, preserves both audit records and numbers, with no inference replay"
+        ],
+        "counts": {
+          "synthetic": true,
+          "providerPosts": 1,
+          "requests": 1,
+          "reviews": 2,
+          "quotaReservations": 1,
+          "values": {
+            "pdb_nominal": "1000",
+            "pmtb_nominal": "300",
+            "konsumsi_rumah_tangga": "550"
+          }
+        },
+        "errors": [],
+        "external": [],
+        "apiFailures": [],
+        "cleanup": {
+          "ownedDirectoryRemoved": true,
+          "database": "disposable in-memory SQLite",
+          "providerCallsAllowed": false
+        },
+        "realProviderCalls": 0
+      }
+    },
+    "typescriptAndProductionBuild": {
+      "exitCode": 0,
+      "entrypoint": "npm run build",
+      "warnings": [
+        "JavaScript chunk exceeds 500 kB"
+      ]
+    },
+    "targetedLint": {
+      "exitCode": 0,
+      "warnings": [
+        "react(set-state-in-effect) in AdminPublicEngineAIPage.tsx:34"
+      ]
+    },
+    "gitDiffCheck": {
+      "exitCode": 0
+    }
+  },
+  "resolvedFailedRuns": [
+    "Explicit retry tests initially failed because the new service did not exist; implemented and verified.",
+    "Retry command parser rejected abbreviated confirmation with Django CommandError, not the initially expected SystemExit; corrected test exception type, retaining rejection assertion.",
+    "Legacy frontend suite initially lacked HERMES_TEST_SCRATCH; rerun with the permitted existing scratch passed.",
+    "Browser driver initially clicked while recovery button was still disabled; now waits for actual enabled state without bypassing the guard.",
+    "Browser regression reproduced historical Admin approval recovery falsely claiming economist review; product message fixed and current 11-group browser plus real integration rerun passed."
+  ],
+  "externalEffects": {
+    "realProviderCalls": 0,
+    "productionDatabaseWrites": false,
+    "dependencyInstallation": false,
+    "commit": false,
+    "push": false,
+    "deployment": false,
+    "providerOrModelConfigurationChanged": false
+  },
+  "limits": [
+    "PostgreSQL upgrade and concurrency not exercised",
+    "Production backup/restore not established",
+    "Gemini service recovery from historical 503 not established",
+    "No real economist review or human visual/language acceptance",
+    "Canonical verifier not run: detected recipe installs dependencies and binds all interfaces",
+    "Schema downgrade to 0027 cannot represent multiple attempts or review history; no automatic rollback"
+  ],
+  "remainingGates": [
+    "New publication authorization",
+    "Operator-approved backup and deployment/migration procedure",
+    "Separately authorized bounded real-provider attempt"
+  ]
+}

@@ -4,6 +4,40 @@ import * as client from '../src/features/dashboard/publicEngineAIClient.ts'
 
 const key = '0f6c8cb8-4a5c-4f8f-8e23-5b277165f9c0'
 const request = { requestKey: key, status: 'queued', period: 'Q1 2025' }
+const expertInput = { expertName: 'Ekonom Uji', reviewedOn: '2025-04-02', confirmed: true }
+const submitReview = (item, decision, notes, fetcher, getCsrf, timeout = 15000) =>
+  client.submitPublicEngineAIReview(item, decision, notes, fetcher, getCsrf, timeout, decision === 'approved' ? expertInput : null)
+
+test('ready content is readable before expert review and malformed expert badges fail closed', async () => {
+  const ready = { ...request, status: 'ready', contentDigest: 'c'.repeat(64), resultDigest: 'a'.repeat(64),
+    metricsBinding: { pmtb_share: { inputDigest: 'b'.repeat(64), resultDigest: 'a'.repeat(64) } },
+    narrative: { summary: 'Penjelasan tersimpan.' }, expertReview: null }
+  const fetchRow = row => client.getPublicEngineAIRequest(key, async () => new Response(JSON.stringify({ request: row })))
+  assert.equal((await fetchRow(ready)).narrative.summary, 'Penjelasan tersimpan.')
+  await assert.rejects(fetchRow({ ...ready, narrative: undefined }), /Narasi/)
+  await assert.rejects(fetchRow({ ...ready, expertReview: { expertName: 'Nama tanpa bukti' } }), /tinjauan/i)
+  await assert.rejects(fetchRow({ ...ready, status: 'approved', expertReview: {
+    expertName: 'Ekonom Uji', reviewedOn: '2025-04-02', recordedAt: '2025-04-03T00:00:00Z',
+    contentDigest: 'd'.repeat(64), resultDigest: ready.resultDigest,
+  } }), /tinjauan/i)
+})
+
+test('recording economist review requires explicit identity and confirmation before any request', async () => {
+  const item={id:17,contentDigest:'a'.repeat(64)}
+  let calls=0
+  await assert.rejects(client.submitPublicEngineAIReview(item,'approved','',async()=>{calls++;return new Response('{}')},async()=>'csrf'),/ahli/i)
+  assert.equal(calls,0)
+  const expert={expertName:'Ekonom Uji',reviewedOn:'2025-04-02',confirmed:true}
+  const requests=[]
+  await client.submitPublicEngineAIReview(item,'approved','Catatan',async(url,init)=>{
+    requests.push(JSON.parse(init.body))
+    return new Response(JSON.stringify({id:17,status:'approved',contentDigest:item.contentDigest}))
+  },async()=>'csrf',15000,expert)
+  assert.deepEqual(requests[0].expertReview,expert)
+  for(const invalid of [{...expert,confirmed:false},{...expert,expertName:' '},{...expert,reviewedOn:'2025-02-31'},{...expert,expertName:'<script>'},{...expert,expertName:'Nama\nPalsu'}]) {
+    assert.equal(client.validExpertReviewInput(invalid),false)
+  }
+})
 
 test('approved narrative requires exact matching current metric identities', () => {
   const data = { metrics: { pmtb_share: { available: true, inputDigest: 'a'.repeat(64), resultDigest: 'b'.repeat(64) },
@@ -48,7 +82,7 @@ test('an existing approved request returns metadata before its read-only content
 test('retry reads the existing request and validates statuses without creating another', async () => {
   const calls = []
   const result = await client.getPublicEngineAIRequest(key, async (url, init) => {
-    calls.push({ url, init }); return new Response(JSON.stringify({ request: { ...request, status: 'approved', resultDigest: 'a'.repeat(64), narrative: '<script>untrusted</script>' } }))
+    calls.push({ url, init }); return new Response(JSON.stringify({ request: { ...request, status: 'approved', resultDigest: 'a'.repeat(64), contentDigest: 'b'.repeat(64), metricsBinding: {}, narrative: '<script>untrusted</script>' } }))
   })
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, `/api/public-engine-ai/requests/${key}/`)
@@ -81,19 +115,19 @@ test('admin queue uses the authenticated route and review posts only the capture
   assert.equal(queueCalls[0].init.credentials, 'include')
 
   const reviewCalls = []
-  await client.submitPublicEngineAIReview(item, 'approved', 'Sudah diperiksa', async (url, init) => {
+  await submitReview(item, 'approved', 'Sudah diperiksa', async (url, init) => {
     reviewCalls.push({ url, init })
     return new Response(JSON.stringify({ id: item.id, status: 'approved', contentDigest: digest }))
   }, async () => 'admin-csrf')
   assert.equal(reviewCalls[0].url, `/api/admin/public-engine-ai/${item.id}/review/`)
   assert.equal(reviewCalls[0].init.headers['X-CSRFToken'], 'admin-csrf')
-  assert.deepEqual(JSON.parse(reviewCalls[0].init.body), { contentDigest: digest, decision: 'approved', notes: 'Sudah diperiksa' })
+  assert.deepEqual(JSON.parse(reviewCalls[0].init.body), { contentDigest: digest, decision: 'approved', notes: 'Sudah diperiksa', expertReview: expertInput })
 })
 
 test('a changed snapshot and malformed review response never confirm a decision', async () => {
   const item = { id: 8, period: 'Q2 2025', resultDigest: 'b'.repeat(64), contentDigest: 'a'.repeat(64), snapshot: {}, narrative: 'review' }
-  await assert.rejects(client.submitPublicEngineAIReview(item, 'approved', '', async () => new Response(JSON.stringify({ code: 'review_conflict' }), { status: 409 }), async () => 'csrf'), /Snapshot berubah/)
-  await assert.rejects(client.submitPublicEngineAIReview(item, 'approved', '', async () => new Response(JSON.stringify({ id: 99, status: 'approved', contentDigest: item.contentDigest })), async () => 'csrf'), /Respons review tidak cocok/)
+  await assert.rejects(submitReview(item, 'approved', '', async () => new Response(JSON.stringify({ code: 'review_conflict' }), { status: 409 }), async () => 'csrf'), /Snapshot berubah/)
+  await assert.rejects(submitReview(item, 'approved', '', async () => new Response(JSON.stringify({ id: 99, status: 'approved', contentDigest: item.contentDigest })), async () => 'csrf'), /Respons review tidak cocok/)
 })
 
 test('request retry can reuse an idempotency key rather than dispatching a fresh request identity', async () => {
@@ -107,7 +141,7 @@ test('request retry can reuse an idempotency key rather than dispatching a fresh
 test('review deadline expires during CSRF and cannot dispatch a late POST', async () => {
   const item = {id: 17, contentDigest: 'a'.repeat(64)}
   let calls = 0
-  await assert.rejects(client.submitPublicEngineAIReview(item, 'approved', '', async () => {
+  await assert.rejects(submitReview(item, 'approved', '', async () => {
     calls++; return new Response(JSON.stringify({id:17,status:'approved',contentDigest:item.contentDigest}))
   }, async () => { await new Promise(resolve => setTimeout(resolve, 40)); return 'csrf' }, 5), /Waktu/)
   await new Promise(resolve => setTimeout(resolve, 60))
@@ -124,14 +158,14 @@ test('exact admin decision readback rejects wrong identity and malformed audit',
 
 test('review body timeout stays uncertain after the POST has been sent', async () => {
   let calls=0
-  await assert.rejects(client.submitPublicEngineAIReview({id:17,contentDigest:'a'.repeat(64)},'approved','',async()=>{
+  await assert.rejects(submitReview({id:17,contentDigest:'a'.repeat(64)},'approved','',async()=>{
     calls++;return {ok:true,json:()=>new Promise(()=>{})}
   },async()=>'csrf',5),error=>error instanceof client.EngineReviewSubmissionError && !error.definiteFailure)
   assert.equal(calls,1)
 })
 
 test('409 may mean a previous decision is already stored and must retain recovery', async () => {
-  await assert.rejects(client.submitPublicEngineAIReview({id:17,contentDigest:'a'.repeat(64)},'approved','',async()=>new Response('{}',{status:409}),async()=>'csrf'),
+  await assert.rejects(submitReview({id:17,contentDigest:'a'.repeat(64)},'approved','',async()=>new Response('{}',{status:409}),async()=>'csrf'),
     error=>error instanceof client.EngineReviewSubmissionError && !error.definiteFailure)
 })
 
