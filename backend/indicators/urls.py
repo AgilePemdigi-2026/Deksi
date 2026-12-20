@@ -5,6 +5,7 @@ from indicators import (
     bulk_candidate_views,
     candidate_views,
     config_restore_views,
+    config_views,
     dashboard_views,
     economic_engine_views,
     feedback_views,
@@ -125,6 +126,10 @@ urlpatterns = [
     path("admin/thresholds/", threshold_views.threshold_list, name="admin-threshold-list"),
     path("admin/thresholds/supported/", threshold_views.threshold_supported, name="admin-threshold-supported"),
     path("admin/thresholds/evaluate/", threshold_views.diagnostic_evaluate, name="admin-threshold-evaluate"),
+    path("admin/thresholds/batch/validate/", threshold_views.threshold_batch_validate,
+         name="admin-threshold-batch-validate"),
+    path("admin/thresholds/batch/commit/", threshold_views.threshold_batch_commit,
+         name="admin-threshold-batch-commit"),
     path(
         "admin/thresholds/<str:code>/<str:param>/history/",
         threshold_views.threshold_history,
@@ -170,5 +175,8 @@ urlpatterns = [
     path("admin/notifications/<str:kind>/", notification_views.notification_update, name="admin-notification-update"),
 
     # ── Feature 27: Kembalikan Konfigurasi ke Default ───────────────────────
+    path("admin/config/guardrails/", config_views.guardrails, name="admin-config-guardrails"),
+    path("admin/config/economic-engine/", config_views.economic_engine_info,
+         name="admin-config-economic-engine"),
     path("admin/config/restore/", config_restore_views.config_restore, name="admin-config-restore"),
 ]

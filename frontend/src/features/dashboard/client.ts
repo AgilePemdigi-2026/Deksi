@@ -138,7 +138,7 @@ export function fetchInterpretation(code: string, year: number | null, signal?: 
       classificationLabel: text(body.classificationLabel) ?? '',
       narrative: text(body.narrative) ?? '',
       observationCount: typeof body.observationCount === 'number' ? body.observationCount : 0,
-      message: text(body.message),
+      message: text(body.message) ?? undefined,
     }
   })
 }

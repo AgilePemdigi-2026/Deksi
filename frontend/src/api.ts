@@ -341,6 +341,10 @@ export interface AdminSession {
   username: string | null;
   isStaff: boolean;
   canReviewCandidates?: boolean;
+  email?: string | null;
+  isActive?: boolean;
+  role?: "staff" | "superuser" | null;
+  lastLogin?: string | null;
 }
 
 export interface AcquisitionMethod {
@@ -1173,12 +1177,17 @@ export interface ThresholdEntry {
   minAllowed: string;
   maxAllowed: string;
   description: string;
+  direction: "upper" | "lower";
+  evaluator: string;
+  pairedKey: string | null;
+  minSamples: number | null;
   status: string;
   configured: boolean;
   version: number;
   updatedAt: string | null;
   updatedBy: string | null;
   latestValue: string | null;
+  evaluation?: ThresholdEvaluation;
 }
 
 export interface ThresholdEvaluation {
@@ -1188,6 +1197,82 @@ export interface ThresholdEvaluation {
   exceeded: boolean;
   status: string;
   impact: string;
+  direction?: string;
+  evaluator?: string;
+  latestPeriod?: string | null;
+  sampleSize?: number | null;
+}
+
+export interface BatchThresholdItem {
+  indicatorCode: string;
+  paramKey: string;
+  value: string;
+  unit: string;
+  status: string;
+  expectedVersion: number;
+  reason?: string;
+}
+
+export interface BatchItemResult {
+  indicatorCode: string;
+  paramKey: string;
+  ok: boolean;
+  error: string | null;
+}
+
+export interface BatchValidationResult {
+  valid: boolean;
+  items: BatchItemResult[];
+  summary: { total: number; validCount: number; invalidCount: number };
+}
+
+export interface BatchCommitResult extends BatchValidationResult {
+  updated: ThresholdEntry[];
+  evaluations: ThresholdEvaluation[];
+  message: string;
+}
+
+export class ThresholdBatchError extends Error {
+  status: number;
+  payload?: Partial<BatchValidationResult> & { error?: string };
+
+  constructor(message: string, status: number, payload?: Partial<BatchValidationResult> & { error?: string }) {
+    super(message);
+    this.name = "ThresholdBatchError";
+    this.status = status;
+    this.payload = payload;
+  }
+}
+
+export interface AiGuardrail {
+  key: string;
+  label: string;
+  description: string;
+  enforced: boolean;
+  source: string;
+}
+
+export interface GuardrailInfo {
+  guardrails: AiGuardrail[];
+  promptVersion: string;
+  validatorVersion: string;
+  aiEnabled: boolean;
+}
+
+export interface EconomicEngineMetric {
+  id: string;
+  name: string;
+  formula: string;
+  formulaVersion: string;
+  unit: string;
+}
+
+export interface EconomicEngineInfo {
+  schemaVersion: string;
+  methodVersion: string;
+  locked: boolean;
+  metrics: EconomicEngineMetric[];
+  note: string;
 }
 
 export interface ThresholdHistoryItem {
@@ -1246,6 +1331,54 @@ export async function fetchThresholdHistory(code: string, param: string): Promis
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
   return (body?.history ?? []) as ThresholdHistoryItem[];
+}
+
+export async function validateThresholdBatch(items: BatchThresholdItem[]): Promise<BatchValidationResult> {
+  const res = await adminFetch("/admin/thresholds/batch/validate/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${res.status}`);
+  return body as BatchValidationResult;
+}
+
+export async function commitThresholdBatch(items: BatchThresholdItem[]): Promise<BatchCommitResult> {
+  const res = await adminFetch("/admin/thresholds/batch/commit/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  });
+  const body = await res.json().catch(() => ({})) as Partial<BatchCommitResult> & { error?: string };
+  if (!res.ok) {
+    throw new ThresholdBatchError(
+      body.error ?? `HTTP ${res.status}`,
+      res.status,
+      body,
+    );
+  }
+  return body as BatchCommitResult;
+}
+
+export async function fetchGuardrails(): Promise<GuardrailInfo> {
+  const res = await adminFetch("/admin/config/guardrails/");
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("Sesi admin diperlukan. Silakan login.");
+    if (res.status === 403) throw new Error("Hak akses admin diperlukan.");
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as GuardrailInfo;
+}
+
+export async function fetchEconomicEngineInfo(): Promise<EconomicEngineInfo> {
+  const res = await adminFetch("/admin/config/economic-engine/");
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("Sesi admin diperlukan. Silakan login.");
+    if (res.status === 403) throw new Error("Hak akses admin diperlukan.");
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as EconomicEngineInfo;
 }
 
 /** Validasi sisi klien sebelum request. Kembalikan pesan error atau null bila valid. */

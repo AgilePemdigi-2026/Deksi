@@ -77,7 +77,15 @@ def session_view(request):
     return json_response(
         {
             "authenticated": True,
-            "user": {"id": request.user.pk, "username": request.user.get_username(), "isAdmin": True},
+            "user": {
+                "id": request.user.pk,
+                "username": request.user.get_username(),
+                "isAdmin": True,
+                "email": request.user.email or None,
+                "isActive": bool(request.user.is_active),
+                "role": "superuser" if request.user.is_superuser else "staff",
+                "lastLogin": request.user.last_login.isoformat() if request.user.last_login else None,
+            },
         }
     )
 

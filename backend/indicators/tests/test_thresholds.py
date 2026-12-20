@@ -103,3 +103,28 @@ class ThresholdApiTests(IndicatorCase):
         r = self.client.get("/api/admin/thresholds/inflasi/batas_inflasi_yoy/history/")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["count"], 1)
+
+    def test_lower_bound_param_registered(self):
+        from indicators.threshold_registry import get_supported
+        spec = get_supported("inflasi", "batas_inflasi_bawah")
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec["direction"], "lower")
+        self.assertEqual(spec["paired_key"], "batas_inflasi_yoy")
+
+    def test_lower_bound_evaluation(self):
+        DiagnosticThreshold.objects.create(
+            indicator_code="inflasi", param_key="batas_inflasi_bawah",
+            value=Decimal("1"), unit="%", min_allowed=Decimal("-5"),
+            max_allowed=Decimal("20"), updated_by=self.admin)
+        low = evaluate_observation("inflasi", "batas_inflasi_bawah", Decimal("0.5"))
+        ok = evaluate_observation("inflasi", "batas_inflasi_bawah", Decimal("2"))
+        self.assertTrue(low["exceeded"])
+        self.assertEqual(low["status"], "di-bawah-batas")
+        self.assertFalse(ok["exceeded"])
+        self.assertEqual(ok["status"], "normal")
+
+    def test_upper_bound_still_melebihi(self):
+        self.assertEqual(
+            evaluate_observation("inflasi", "batas_inflasi_yoy", Decimal("7"))["status"],
+            "melebihi",
+        )

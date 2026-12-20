@@ -387,6 +387,10 @@ def admin_session(request):
             "canReviewCandidates": can_review,
             "username": user.get_username() if authenticated else None,
             "isStaff": bool(user and user.is_authenticated and user.is_staff),
+            "email": (user.email or None) if authenticated else None,
+            "isActive": bool(user.is_active) if authenticated else False,
+            "role": ("superuser" if user.is_superuser else "staff") if authenticated else None,
+            "lastLogin": (user.last_login.isoformat() if user.last_login else None) if authenticated else None,
         }
     )
 
