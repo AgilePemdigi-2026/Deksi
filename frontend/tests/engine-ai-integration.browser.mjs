@@ -44,7 +44,9 @@ try {
     load(id) {
       if (!id.startsWith('\0virtual:expert-')) return
       const admin = id === '\0virtual:expert-admin'
-      return `import React from 'react';import {createRoot} from 'react-dom/client';import {${admin ? 'AdminPublicEngineAIPage' : 'EconomicEngine'}} from '/src/features/${admin ? 'admin/AdminPublicEngineAIPage' : 'dashboard/EconomicEngine'}.tsx';createRoot(document.getElementById('root')).render(React.createElement(${admin ? 'AdminPublicEngineAIPage' : 'EconomicEngine'}));`
+      // Keep testing the preserved live component explicitly while the dashboard uses saved copy.
+      if (!admin) return `import React from 'react';import {createRoot} from 'react-dom/client';import {PublicEngineAIRequest} from '/src/features/dashboard/PublicEngineAIRequest.tsx';import {fetchGdp} from '/src/features/dashboard/economicEngineClient.ts';const data=await fetchGdp();createRoot(document.getElementById('root')).render(React.createElement(PublicEngineAIRequest,{data}));`
+      return `import React from 'react';import {createRoot} from 'react-dom/client';import {AdminPublicEngineAIPage} from '/src/features/admin/AdminPublicEngineAIPage.tsx';createRoot(document.getElementById('root')).render(React.createElement(AdminPublicEngineAIPage));`
     },
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
