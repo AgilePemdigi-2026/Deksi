@@ -64,24 +64,24 @@ function SavedEngineExplanation({ data }: { data: Gdp }) {
   if (!available.length) return null
   return <article className="engine-public-ai" aria-labelledby="engine-public-ai-title">
     <h3 id="engine-public-ai-title">Penjelasan ekonomi</h3>
-    <p className="engine-meta">Penjelasan manual yang disimpan di aplikasi. Angka dan periode mengikuti perhitungan di atas; teks ini bukan hasil generasi Gemini secara langsung.</p>
+    <p className="engine-meta">Penjelasan manual yang disimpan di aplikasi. Angka dan periode mengikuti perhitungan di atas.</p>
     <div className="engine-public-ai__narrative">
       {available.map(metric => <section key={metric.id}>
         <h4>{metric.name}</h4>
-        <p>Pada {metric.period}, {metric.id === 'pmtb_share' ? 'porsi Pembentukan Modal Tetap Bruto (PMTB)' : 'porsi konsumsi rumah tangga'} terhadap total PDB tercatat <strong>{formatDecimal(metric.value!)}%</strong> berdasarkan harga berlaku. Ini menunjukkan komposisi kegiatan ekonomi pada periode tersebut, bukan laju pertumbuhannya.</p>
+        <p>Pada {metric.period}, {metric.id === 'pmtb_share' ? 'porsi PMTB' : 'porsi belanja rumah tangga'} dalam total PDB adalah <strong>{formatDecimal(metric.value!)}%</strong>. PDB adalah ukuran nilai kegiatan produksi suatu wilayah dalam periode tertentu.</p>
         {metric.id === 'pmtb_share' ? <>
-          <p>PMTB mencakup pembentukan aset tetap, seperti bangunan, mesin, dan peralatan yang digunakan dalam kegiatan produksi. Porsi tersebut menggambarkan besarnya komponen pembentukan aset tetap dibandingkan total nilai barang dan jasa yang dihasilkan ekonomi. PMTB tidak sama dengan seluruh investasi keuangan, dan angkanya tidak boleh disamakan dengan realisasi investasi BKPM.</p>
-          <p>Pembentukan aset tetap berkaitan dengan penyediaan sarana produksi. Namun, satu angka porsi PMTB belum membuktikan kapasitas produksi, produktivitas, atau lapangan kerja sudah meningkat. Perubahan porsi juga dapat dipengaruhi perubahan total PDB dan harga, bukan hanya perubahan jumlah aset yang dibentuk.</p>
+          <p>PMTB mencakup pembentukan aset tetap, seperti bangunan, mesin, dan peralatan yang dipakai untuk menghasilkan barang atau jasa. Angka di atas menunjukkan seberapa besar bagiannya dalam total PDB, bukan laju pertumbuhannya. Jadi, bukan berarti investasi tumbuh sebesar angka tersebut.</p>
+          <p>Bangunan, mesin, dan peralatan dapat mendukung kegiatan usaha. Namun, angka ini saja belum membuktikan produksi atau jumlah pekerjaan sudah bertambah. Angka PMTB juga berbeda dari angka realisasi investasi yang dicatat BKPM.</p>
         </> : <>
-          <p>Konsumsi rumah tangga mencakup pengeluaran masyarakat untuk barang dan jasa, seperti makanan, transportasi, dan kebutuhan sehari-hari. Porsi ini membantu membaca peran belanja rumah tangga dalam struktur PDB, bukan menunjukkan persentase pendapatan yang dibelanjakan setiap keluarga.</p>
-          <p>Angka tersebut belum cukup untuk menyimpulkan daya beli atau kesejahteraan meningkat. Nilai belanja dapat berubah karena harga maupun jumlah barang dan jasa yang dibeli. Penilaian daya beli memerlukan data pendapatan, harga, dan konsumsi riil yang sesuai.</p>
+          <p>Konsumsi rumah tangga mencakup pengeluaran masyarakat untuk barang dan jasa, seperti makanan, transportasi, dan kebutuhan sehari-hari. Angka di atas menunjukkan bagiannya dalam total PDB, bukan bagian pendapatan yang dibelanjakan setiap keluarga.</p>
+          <p>Belanja yang lebih besar belum tentu berarti masyarakat lebih mampu membeli kebutuhan. Nilainya bisa naik karena harga lebih mahal. Kita perlu melihat data pendapatan, harga, dan jumlah barang atau jasa yang dibeli untuk menilainya.</p>
         </>}
       </section>)}
-      {Object.values(data.metrics).some(metric => !metric.available) && <p>Sebagian komponen belum tersedia atau belum memenuhi syarat perhitungan. Kekosongan itu bukan nilai nol; perannya tidak dapat dibandingkan atau disimpulkan dari data yang belum lengkap.</p>}
-      <h4>Kesimpulan dan batas pembacaan</h4>
-      <p>Data ini membantu menjelaskan struktur ekonomi, tetapi belum cukup untuk menyatakan ekonomi secara keseluruhan sedang membaik, melemah, sehat, atau tidak sehat. Penilaian perubahan kondisi memerlukan perbandingan antarperiode yang sebanding serta indikator lain, seperti pertumbuhan riil, inflasi, dan ketenagakerjaan. Tanggal rilis dan status revisi yang belum diketahui tetap mengikuti keterangan pada perhitungan.</p>
+      {Object.values(data.metrics).some(metric => !metric.available) && <p>Sebagian data belum tersedia atau belum bisa dipakai untuk perhitungan. Kekosongan itu bukan nilai nol. Bagian ekonomi yang datanya belum lengkap belum bisa kita nilai.</p>}
+      <h4>Apa yang bisa kita simpulkan?</h4>
+      <p>Angka ini membantu membaca bagian-bagian kegiatan ekonomi, tetapi belum cukup untuk menyatakan ekonomi secara keseluruhan membaik atau memburuk. Kita perlu membandingkan dengan periode sebelumnya dan melihat data lain, seperti perubahan harga serta jumlah orang yang bekerja. Perhitungan di sini memakai harga pada periode tersebut, sehingga perubahan harga juga dapat memengaruhi nilainya.</p>
     </div>
-    <p className="engine-warning" role="note">Teks ini disusun secara manual dengan bantuan AI dan belum diverifikasi oleh ahli ekonomi. Penjelasan bersifat umum, bukan statistik resmi atau diagnosis ekonomi yang sudah terverifikasi. Bacalah bersama angka, periode, dan sumber data yang tersedia.</p>
+    <p className="engine-warning" role="note">Teks ini disusun secara manual dengan bantuan AI dan belum diverifikasi oleh ahli ekonomi. Isinya dapat keliru. Ini penjelasan umum, bukan hasil analisis baru setiap kali data berubah. Periksa angka, periode, dan sumber yang disediakan.</p>
   </article>
 }
 
