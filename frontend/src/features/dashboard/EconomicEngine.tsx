@@ -4,6 +4,7 @@ import { contextGuard, contextHref, formatDecimal } from '../indicators/data'
 import { fetchGdp, matchesInput } from './economicEngineClient'
 import type { Gdp, Input } from './economicEngineClient'
 import { EngineNarrativePreview } from './EngineNarrativePreview'
+import { PublicEngineAIRequest } from './PublicEngineAIRequest'
 import './economic-engine.css'
 import './public-engine-ai.css'
 
@@ -57,32 +58,6 @@ type ViewProps = { data: Gdp | null; error: boolean; loading: boolean; navigatin
 // Presentation only: keep source precision and digest inputs untouched.
 function formatInput(value: string): string {
   return formatDecimal(value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''))
-}
-
-function SavedEngineExplanation({ data }: { data: Gdp }) {
-  const available = Object.values(data.metrics).filter(metric => metric.available && metric.value !== null)
-  if (!available.length) return null
-  return <article className="engine-public-ai" aria-labelledby="engine-public-ai-title">
-    <h3 id="engine-public-ai-title">Penjelasan ekonomi</h3>
-    <p className="engine-meta">Penjelasan manual yang disimpan di aplikasi. Angka dan periode mengikuti perhitungan di atas.</p>
-    <div className="engine-public-ai__narrative">
-      {available.map(metric => <section key={metric.id}>
-        <h4>{metric.name}</h4>
-        <p>Pada {metric.period}, {metric.id === 'pmtb_share' ? 'porsi PMTB' : 'porsi belanja rumah tangga'} dalam total PDB adalah <strong>{formatDecimal(metric.value!)}%</strong>. PDB adalah ukuran nilai kegiatan produksi suatu wilayah dalam periode tertentu.</p>
-        {metric.id === 'pmtb_share' ? <>
-          <p>PMTB mencakup pembentukan aset tetap, seperti bangunan, mesin, dan peralatan yang dipakai untuk menghasilkan barang atau jasa. Angka di atas menunjukkan seberapa besar bagiannya dalam total PDB, bukan laju pertumbuhannya. Jadi, bukan berarti investasi tumbuh sebesar angka tersebut.</p>
-          <p>Bangunan, mesin, dan peralatan dapat mendukung kegiatan usaha. Namun, angka ini saja belum membuktikan produksi atau jumlah pekerjaan sudah bertambah. Angka PMTB juga berbeda dari angka realisasi investasi yang dicatat BKPM.</p>
-        </> : <>
-          <p>Konsumsi rumah tangga mencakup pengeluaran masyarakat untuk barang dan jasa, seperti makanan, transportasi, dan kebutuhan sehari-hari. Angka di atas menunjukkan bagiannya dalam total PDB, bukan bagian pendapatan yang dibelanjakan setiap keluarga.</p>
-          <p>Belanja yang lebih besar belum tentu berarti masyarakat lebih mampu membeli kebutuhan. Nilainya bisa naik karena harga lebih mahal. Kita perlu melihat data pendapatan, harga, dan jumlah barang atau jasa yang dibeli untuk menilainya.</p>
-        </>}
-      </section>)}
-      {Object.values(data.metrics).some(metric => !metric.available) && <p>Sebagian data belum tersedia atau belum bisa dipakai untuk perhitungan. Kekosongan itu bukan nilai nol. Bagian ekonomi yang datanya belum lengkap belum bisa kita nilai.</p>}
-      <h4>Apa yang bisa kita simpulkan?</h4>
-      <p>Angka ini membantu membaca bagian-bagian kegiatan ekonomi, tetapi belum cukup untuk menyatakan ekonomi secara keseluruhan membaik atau memburuk. Kita perlu membandingkan dengan periode sebelumnya dan melihat data lain, seperti perubahan harga serta jumlah orang yang bekerja. Perhitungan di sini memakai harga pada periode tersebut, sehingga perubahan harga juga dapat memengaruhi nilainya.</p>
-    </div>
-    <p className="engine-warning" role="note">Teks ini disusun secara manual dengan bantuan AI dan belum diverifikasi oleh ahli ekonomi. Isinya dapat keliru. Ini penjelasan umum, bukan hasil analisis baru setiap kali data berubah. Periksa angka, periode, dan sumber yang disediakan.</p>
-  </article>
 }
 
 export function EconomicEngineView({ data, error, loading, navigating, traceStatus, onRetry, onOpenTrace, previewNarrativeEnabled }: ViewProps) {
@@ -171,7 +146,8 @@ export function EconomicEngineView({ data, error, loading, navigating, traceStat
       })}</div>}
       {import.meta.env.DEV && previewNarrativeEnabled && data && !loading && !error && <EngineNarrativePreview data={data}
         key={Object.values(data.metrics).map(metric => `${metric.period}:${metric.inputDigest}:${metric.resultDigest}`).join('|')} />}
-      {data && !loading && !error && <SavedEngineExplanation data={data} />}
+      {data && !loading && !error && <PublicEngineAIRequest data={data}
+        key={Object.values(data.metrics).map(metric => `${metric.period}:${metric.inputDigest}:${metric.resultDigest}`).join('|')} />}
       <p className="engine-trace-status" role="status">{traceStatus}</p>
       <article className="engine-trade"><h3>Perdagangan barang</h3><p>Belum tersedia: kesesuaian metodologi ekspor dan impor masih perlu diverifikasi.</p></article>
     </div>

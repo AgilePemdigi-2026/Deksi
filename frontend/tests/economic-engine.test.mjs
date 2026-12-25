@@ -39,48 +39,44 @@ test('local narrative preview has a visible loading panel while preserving both 
   assert.match(html, /55,00/)
 })
 
-test('dashboard shows detailed saved explanation and disclaimer without a generation button', () => {
+test('dashboard exposes real AI explanation with an unreviewed disclaimer, not saved manual copy', () => {
   const data = client.parseGdp(engineFixture())
   const before = JSON.stringify(data)
   const html = render({ data })
-  assert.match(html, /Penjelasan ekonomi/)
-  assert.match(html, /disusun secara manual dengan bantuan AI dan belum diverifikasi oleh ahli ekonomi/)
-  assert.match(html, /PMTB mencakup pembentukan aset tetap/)
-  assert.match(html, /Konsumsi rumah tangga mencakup pengeluaran masyarakat/)
-  assert.match(html, /bukan laju pertumbuhannya/)
-  assert.match(html, /belum cukup untuk menyatakan ekonomi secara keseluruhan/)
-  assert.doesNotMatch(html, /Lihat penjelasan AI|Periksa status tersimpan/)
+  assert.match(html, /Penjelasan AI/)
+  assert.match(html, /belum ditinjau oleh ahli ekonomi/)
+  assert.match(html, /Lihat penjelasan AI/)
+  assert.doesNotMatch(html, /Penjelasan manual yang disimpan|PMTB mencakup pembentukan aset tetap/)
   assert.doesNotMatch(html, /Disetujui Admin|Narasi yang disetujui/)
   assert.match(html, /30,00/)
   assert.match(html, /55,00/)
   assert.equal(JSON.stringify(data), before)
 })
 
-test('saved explanation preserves missing data and stays hidden during loading or errors', () => {
+test('live explanation preserves missing data and stays hidden during loading or errors', () => {
   const data = client.parseGdp(engineFixture())
   data.metrics.household_consumption_share.available = false
   data.metrics.household_consumption_share.value = null
   const html = render({ data })
-  assert.match(html, /PMTB mencakup pembentukan aset tetap/)
-  assert.match(html, /Kekosongan itu bukan nilai nol/)
+  assert.match(html, /Lihat penjelasan AI/)
   assert.doesNotMatch(html, /Konsumsi rumah tangga mencakup pengeluaran masyarakat/)
   data.metrics.pmtb_share.available = false
   data.metrics.pmtb_share.value = null
-  assert.doesNotMatch(render({ data }), /Penjelasan manual yang disimpan/)
-  assert.doesNotMatch(render({ data: { metrics: {} } }), /Penjelasan manual yang disimpan/)
+  assert.doesNotMatch(render({ data }), /Lihat penjelasan AI/)
+  assert.doesNotMatch(render({ data: { metrics: {} } }), /Lihat penjelasan AI/)
   const available = client.parseGdp(engineFixture())
   for (const props of [{ data: available, loading: true }, { data: available, error: true }]) {
-    assert.doesNotMatch(render(props), /Penjelasan manual yang disimpan/)
+    assert.doesNotMatch(render(props), /Lihat penjelasan AI/)
   }
 })
 
-test('saved explanation uses current backend values including a real zero, not hardcoded figures', () => {
+test('live explanation remains available for a legitimate zero without hardcoded narrative', () => {
   const data = client.parseGdp(engineFixture())
   for (const value of ['12.34', '0.00']) {
     data.metrics.pmtb_share.value = value
     const html = render({ data }).match(/<article class="engine-public-ai"[\s\S]*?<\/article>/)?.[0]
     assert(html)
-    assert.match(html, new RegExp(value.replace('.', ',') + '%'))
+    assert.match(html, /Lihat penjelasan AI/)
     assert.doesNotMatch(html, /30,81|Q3 2026/)
   }
 })
