@@ -1,0 +1,70 @@
+{
+  "phase": "six_indicators_before_publication",
+  "date": "2026-12-26",
+  "base": "ca9ddd5ca047afa23c4f60a86a95fe1c536f24e3",
+  "backend": {
+    "passed": 215,
+    "failed": 0,
+    "kind": "isolated_sqlite",
+    "productionPostgresTested": false
+  },
+  "frontend": {
+    "passed": 62,
+    "failed": 0,
+    "targetedLint": "pass",
+    "build": "pass",
+    "buildWarning": "bundle_over_500kB"
+  },
+  "unifiedAdminBrowser": {
+    "groupsPassed": 11,
+    "providerCalls": 0
+  },
+  "integration": {
+    "groupsPassed": 8,
+    "fakeProviderPosts": 7,
+    "requests": 7,
+    "reviews": 2,
+    "quotaReservations": 7,
+    "originalObservationsAndRawUnchanged": true,
+    "realProviderCalls": 0,
+    "cleanupConfirmed": true
+  },
+  "limitedCredentialSignatureScan": {
+    "newFindings": 0,
+    "notACompleteSecretAudit": true
+  },
+  "sourceSha256": {
+    "backend/docs/PUBLIC_INDICATOR_AI.md": "99649a54c01de3646f9810f71678ffb7fc32051b0a484c164f707272824417e8",
+    "backend/indicators/indicator_ai_model.py": "618110ca3f2f0905eb050b0bacc43a9e3c0165f241465ebc754454191439e162",
+    "backend/indicators/management/commands/process_public_engine_ai.py": "5bb327c8b0becb80200a170e8be5c6dc51af7b90e4a828d37fa80f7b7a68fde0",
+    "backend/indicators/migrations/0029_publicindicatorairequest_publicindicatoraireview.py": "990049ea50ebaa1c8cba3655c58201e1b34d594c449d47db4ffcef65ef7cada7",
+    "backend/indicators/models.py": "6d161ec8fd8f3c47d42d6cc37a84716c87d8557a0091715092d41043753c3290",
+    "backend/indicators/public_indicator_ai.py": "c22f678c16dafeb97cd1bfc450ec076f586c0141de37a3acf39e34e6e5a1f35e",
+    "backend/indicators/public_indicator_ai_views.py": "b3ec7b11fce829d74007835d6d7d76a2c7283bdb6fdfa08d41ccaaf19ec0bd8a",
+    "backend/indicators/tests/indicator_ai_browser_server.py": "7995fffdafe884e9d1505145c6469cb8f6e1de7d103f21cde7de5249d12144fc",
+    "backend/indicators/tests/run_engine_ai_tests.py": "d11fce514ed04e9903c97d029e4065c5678c5027347f1c707fa873c70cd4bb5d",
+    "backend/indicators/tests/test_engine_ai_integration.py": "b3a386dd822102c9cc27c2f5a1a45408b3609a15c4cc4a33a0c427d8002bcca3",
+    "backend/indicators/tests/test_public_indicator_ai.py": "78a27f04b95d60fadcd32e17c02befa43cdd30062689b60e10a1eb4009f59f55",
+    "backend/indicators/urls.py": "fcbe7614be0966e52bb5c8011578fbc1e2c934099f76dbd16214ff979b88e902",
+    "docs/AI_SIX_INDICATORS_PLAN.md": "62f3cb773b1291af83abce5183a58caf4f9a8297709bec9ab88236937f516191",
+    "frontend/package.json": "638774394674aed5a46d21de3e6a0b599206f3cd1b5627fc38d1bd2ab63d3f77",
+    "frontend/src/components/AdminAnalysisPage.tsx": "1d3bdd501e4b137860b1876664e0e17f20a8b1198e460d729e348f18f0b3f1d0",
+    "frontend/src/features/admin/AdminIndicatorAIPanel.tsx": "2e0f06913540bff867a248e52ea169653f2067888792321bb0c557dbdd5a8e08",
+    "frontend/src/features/admin/indicatorReviewState.ts": "7d8865571bdf68014a8aa925b39ca68f2f8b680bc964ce3a793cf5adb3ee4d1d",
+    "frontend/src/features/dashboard/Dashboard.tsx": "f6e5998b36f6afb5b3ae891ce05f192bc16227ebfd455d9d2dced566c76f64c8",
+    "frontend/src/features/dashboard/IndicatorAIExplanation.tsx": "43ff813a5ff2d90a4d8ddde4e396d4c571b3d93787f9742dfe487824748b312c",
+    "frontend/src/features/dashboard/indicator-ai.css": "c9cb983c11c3f09904bea952174aec99ff12f92422b97609df1990bfa35cd5e3",
+    "frontend/src/features/dashboard/indicatorAIClient.ts": "d8a570594221632fadbf4f311996e4ebf8ab767e3f200c160b6aaca29d40cfd9",
+    "frontend/tests/indicator-ai-integration.browser.mjs": "9ca7f7b301db44918dbc4356f8ee4ce2985ffa15942cd42da49a62e069c9c636",
+    "frontend/tests/indicator-ai.test.mjs": "b3616eb66cbd1dcd5daa1e0034285b1fcde210d98208e3f95dfe54e9eed068c5",
+    "frontend/tests/indicator-review.test.mjs": "381383b449b661464a80a4b25e72a3c4df6353cc5b8f43d0f3c6ac0d7577b576",
+    "frontend/tests/unified-admin-review.browser.mjs": "91abd5b02662c192dbed0cd9261ff9f3a72d6c1b9523f411f6262c5b1af9c488"
+  },
+  "remaining": [
+    "production_migration_0029_and_deployment_not_verified",
+    "new_staff_review_permission_must_be_assigned_by_authorized_operator",
+    "actual_Gemini_outputs_and_layperson_comprehension_not_evaluated",
+    "production_quota_model_provider_unchanged",
+    "whole_Indonesia_overview_queued_after_this_phase"
+  ]
+}

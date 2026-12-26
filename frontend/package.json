@@ -23,6 +23,8 @@
     "test:admin-analysis:browser": "node tests/unified-admin-review.browser.mjs",
     "test:public-engine-ai:browser": "node tests/public-engine-ai.browser.mjs",
     "test:public-engine-ai:integration": "node tests/engine-ai-integration.browser.mjs",
+    "test:indicator-ai": "node --test tests/indicator-ai.test.mjs tests/indicator-review.test.mjs",
+    "test:indicator-ai:integration": "node tests/indicator-ai-integration.browser.mjs",
     "test:economic-engine:browser": "node tests/economic-engine.browser.mjs",
     "test:browser": "node tests/browser.test.mjs",
     "test:sprint-1": "node --test tests/dashboard-client.test.mjs tests/dashboard-routes.test.mjs tests/auth.test.mjs tests/password-reset.test.mjs tests/recoveryClient.test.mjs tests/indicator-api.test.mjs tests/indicator-data.test.mjs tests/indicator-pages.test.mjs tests/source-trace.test.mjs",

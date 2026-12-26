@@ -9,6 +9,8 @@ import type { DashboardCard, DashboardFilters } from './client'
 import { codes, names, errorMessage } from './model'
 import DashboardTrend from './DashboardTrend'
 import { EconomicEngine } from './EconomicEngine'
+import { IndicatorAIExplanation } from './IndicatorAIExplanation'
+import { indicatorContextKey } from './indicatorAIClient'
 import hero from '../../assets/editorial/jakarta-skyline-pexels-35239459.jpg'
 import stat from '../../assets/prototype-2/stat-market.webp'
 import logistics from '../../assets/prototype-2/feature-logistics.webp'
@@ -44,6 +46,7 @@ function Card({card,index,onNavigate}:{card:DashboardCard;index:number;onNavigat
     <p className="dash-card-note">{card.delta??'Pembanding belum tersedia.'}</p><small className="dash-card-reference">{card.note??'Baca periode, jenis pengukuran dan satuan sebelum membandingkan.'}</small>
     <div className="dash-card-bottom"><span>{card.source??'Institusi belum tersedia'}<br/>Rilis: {card.publicationDate??'Belum tersedia'}</span><button type="button" className="dash-text-button" onClick={()=>onNavigate(card)}>Detail ↗</button></div>
     <button type="button" className="dash-text-button p2-source-link" onClick={()=>onNavigate(card,true)} disabled={!card.available}>Source Trace angka ini ↗</button>
+    <IndicatorAIExplanation key={indicatorContextKey(card)} card={card}/>
   </article>
 }
 export default function Dashboard() {

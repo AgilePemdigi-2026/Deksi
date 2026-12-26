@@ -1,0 +1,12 @@
+.indicator-ai{margin-top:1rem;min-width:0}
+.indicator-ai__panel{margin-top:.75rem;padding-top:1rem;border-top:1px solid #c8c8c3;overflow-wrap:anywhere}
+.indicator-ai__heading{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}
+.indicator-ai__heading h4{margin:0;font-size:1rem}
+.indicator-ai__facts{font-weight:600;line-height:1.5}
+.indicator-ai__note{font-size:.85rem;line-height:1.5}
+.indicator-ai__text h5{font-size:.95rem;margin:1rem 0 .4rem}
+.indicator-ai__text p{margin:.4rem 0;line-height:1.6;white-space:pre-wrap}
+.indicator-ai button:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+.indicator-ai-admin input:not([type=checkbox]),.indicator-ai-admin textarea{width:100%;max-width:100%;box-sizing:border-box}
+.indicator-ai-admin fieldset{min-inline-size:0;margin:1rem 0;overflow-wrap:anywhere}
+.indicator-ai-admin label{display:block;margin:.5rem 0}

@@ -48,6 +48,7 @@ try {
         legacyPosts++;draft={...draft,reviewStatus:body.decision,review:{...body,reviewedAt:'2026-12-02T00:00:00Z'}};return reply({draft})
       }
       if (route === '/api/auth/csrf/') return reply({csrfToken: 'synthetic-token'})
+      if (route === '/api/admin/indicator-ai/') return reply({code:'forbidden'},403)
       if (route === '/api/admin/public-engine-ai/' && req.method === 'GET') return engineAllowed ? reply({items:entries}) : reply({code:'forbidden'},403)
       if (route === '/api/admin/public-engine-ai/17/' && req.method === 'GET') return readFailure ? reply({code:'synthetic offline'},503) : reply({request:{id:17,period:item.period,status:saved?.decision??'ready',contentDigest:item.contentDigest,resultDigest:item.resultDigest,current:true,review:saved}})
       if (route === '/api/admin/public-engine-ai/17/review/' && req.method === 'POST') {

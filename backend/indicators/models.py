@@ -320,6 +320,9 @@ class DataUpdateLog(models.Model):
 from indicators.public_engine_ai_model import (  # noqa: E402, F401
     PublicEngineAIDailyUsage, PublicEngineAIRequest, PublicEngineAIReview,
 )
+from indicators.indicator_ai_model import (  # noqa: E402, F401
+    PublicIndicatorAIRequest, PublicIndicatorAIReview,
+)
 from indicators.ai_narrative_model import AINarrativeDraft, AINarrativeReview  # noqa: E402, F401
 from indicators.feedback_model import Feedback, FeedbackAuditLog  # noqa: E402, F401
 from indicators.notification_model import (  # noqa: E402, F401
