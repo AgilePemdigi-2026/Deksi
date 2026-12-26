@@ -10,3 +10,10 @@
 .indicator-ai-admin input:not([type=checkbox]),.indicator-ai-admin textarea{width:100%;max-width:100%;box-sizing:border-box}
 .indicator-ai-admin fieldset{min-inline-size:0;margin:1rem 0;overflow-wrap:anywhere}
 .indicator-ai-admin label{display:block;margin:.5rem 0}
+.indicator-overview{box-sizing:border-box;max-width:100%;padding:clamp(1rem,3vw,2rem);margin:1rem 0;background:#ededeb;color:#111;border-radius:16px;overflow-wrap:anywhere}
+.indicator-overview h3{margin:0 0 .75rem;font-size:1.5rem;line-height:1.2}
+.indicator-overview p,.indicator-overview-data{line-height:1.6}
+.indicator-overview button{margin:.4rem .75rem .4rem 0;max-width:100%;white-space:normal}
+.indicator-overview-data summary{cursor:pointer;padding:.6rem 0}
+.indicator-overview-data ul{padding-inline-start:1.3rem}
+.indicator-overview-data li{margin:.6rem 0;overflow-wrap:anywhere}

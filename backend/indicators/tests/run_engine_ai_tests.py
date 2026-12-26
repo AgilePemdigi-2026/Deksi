@@ -12,6 +12,7 @@ def main():
         'indicators.tests.test_engine_ai_integration',
         'indicators.tests.test_public_engine_ai',
         'indicators.tests.test_public_indicator_ai',
+        'indicators.tests.test_indicator_overview',
 
     )
     return namespace['main']()

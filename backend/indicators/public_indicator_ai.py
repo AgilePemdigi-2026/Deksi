@@ -100,6 +100,9 @@ def _current_fact(indicator_code, binding):
     return fact
 
 def calculate_snapshot(indicator_code, binding):
+    if indicator_code == 'overview':
+        from indicators.indicator_overview import calculate_overview_snapshot
+        return calculate_overview_snapshot(binding)
     if type(indicator_code) is not str or indicator_code not in INDICATOR_CONTEXTS:
         raise PublicIndicatorAIError('invalid_indicator')
     fact = _current_fact(indicator_code, binding)
@@ -218,6 +221,9 @@ def validate_narrative(value, package):
     return value
 
 def _prompt(code):
+    if code == 'overview':
+        from indicators.indicator_overview import OVERVIEW_PROMPT
+        return OVERVIEW_PROMPT
     return ('Jelaskan indikator ekonomi Indonesia dalam bahasa Indonesia sederhana. Makna harus menerangkan jenis pengukuran; '
         'dampak adalah saluran POTENSIAL bersyarat, bukan sebab faktual, diagnosis, atau ramalan. Jangan menyamaratakan dampak '
         'ke semua rumah tangga dan jangan memberi nasihat investasi. Nilai publik belum diverifikasi independen. Jangan menulis '

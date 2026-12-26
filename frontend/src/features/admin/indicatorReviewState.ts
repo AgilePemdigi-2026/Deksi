@@ -14,7 +14,7 @@ export interface IndicatorReviewMarker {
 function valid(value: unknown): value is IndicatorReviewMarker {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const m = value as IndicatorReviewMarker
-  if (Object.keys(m).length !== 8 || !Number.isSafeInteger(m.id) || m.id < 1 || !UUID.test(m.requestKey) || !codes.some(c => c === m.indicatorCode) ||
+  if (Object.keys(m).length !== 8 || !Number.isSafeInteger(m.id) || m.id < 1 || !UUID.test(m.requestKey) || !(codes.some(c => c === m.indicatorCode) || m.indicatorCode === 'overview') ||
       typeof m.period !== 'string' || !m.period.trim() || m.period.length > 160 || !HASH.test(m.contentDigest) || !HASH.test(m.resultDigest)) return false
   if (m.decision === 'rejected') return m.expertReview === null
   const e = m.expertReview

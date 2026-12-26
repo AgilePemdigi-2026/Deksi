@@ -10,6 +10,7 @@ from indicators.models import PublicIndicatorAIRequest
 from indicators.ai_narrative_provider import strict_json
 from indicators.public_indicator_ai import (PublicIndicatorAIError, admin_item, create_request,
     review_request, serialize_public)
+from indicators.indicator_overview import overview_context
 
 
 def _json(data, status=200):
@@ -57,6 +58,14 @@ def public_result(request,request_key):
     if row is None:
         return _json({'code':'not_found'},404)
     return _json({'request':serialize_public(row)})
+
+
+@require_GET
+def public_overview_context(request):
+    try:
+        return _json(overview_context())
+    except PublicIndicatorAIError as error:
+        return _json({'code':error.code},error.status)
 
 
 @require_GET

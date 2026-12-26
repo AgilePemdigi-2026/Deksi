@@ -1,0 +1,91 @@
+{
+  "phase": "indonesia_overview_before_publication",
+  "date": "2026-12-26",
+  "base": "cbebcfc3d508b45626b1e4ad192a5437d049b506",
+  "backend": {
+    "passed": 225,
+    "failed": 0,
+    "kind": "isolated_sqlite",
+    "sourceCorrectionsRegressionTested": [
+      "invalid_quarter_candidate",
+      "minimal_provider_fields_without_trace_urls",
+      "unsupported_measurement_not_a_fact",
+      "empty_context_no_quota_no_request"
+    ]
+  },
+  "frontendTargeted": {
+    "passed": 79,
+    "failed": 0,
+    "build": "pass",
+    "targetedLint": "pass",
+    "warning": "bundle_over_500kB"
+  },
+  "integration": [
+    {
+      "scope": "overview",
+      "groups": 8,
+      "fakeProviderPosts": 2,
+      "requests": 2,
+      "reviews": 2,
+      "quotaReservations": 2,
+      "originalDataUnchanged": true,
+      "cleanupConfirmed": true,
+      "realProviderCalls": 0
+    },
+    {
+      "scope": "six_indicators",
+      "groups": 8,
+      "fakeProviderPosts": 7,
+      "requests": 7,
+      "reviews": 2,
+      "quotaReservations": 7,
+      "originalDataUnchanged": true,
+      "cleanupConfirmed": true,
+      "realProviderCalls": 0
+    }
+  ],
+  "unifiedAdminBrowser": {
+    "groupsPassed": 11,
+    "realProviderCalls": 0
+  },
+  "limitedCredentialSignatureScan": {
+    "findings": 0,
+    "notACompleteSecretAudit": true,
+    "deliberateSyntheticQueryMarker": "test_indicator_overview.py"
+  },
+  "canonicalVerifier": {
+    "executed": false,
+    "detectedOnly": true,
+    "reason": "Detected installer, wrong-root manage.py and all-interface listener; no recipe/profile/ledger changes"
+  },
+  "legacyGdpPromptAndLifecycleUnchanged": true,
+  "newMigration": false,
+  "sourceSha256": {
+    "backend/docs/PUBLIC_INDICATOR_AI.md": "52d4e1140d62ee37d71f16e426d29ad7d90c93d543b077912b0b618aa0106787",
+    "backend/indicators/indicator_overview.py": "5b880889d439969e8ca47c0924df2d9cea717d20860edfd4d84784f2b583957f",
+    "backend/indicators/public_indicator_ai.py": "d920dddff9ce87478900a041c1fdf6bca8d18a9fc21ba25d5d790abc8bb79483",
+    "backend/indicators/public_indicator_ai_views.py": "6a0a0e48986965a3501b249d9f4b360a312a32f01c10a766e6a92edf6a96f11c",
+    "backend/indicators/tests/indicator_ai_browser_server.py": "5b2f20381cf91c047809fd3e0748cccefa328ec99fa2ac288926375d8d6c2ecb",
+    "backend/indicators/tests/run_engine_ai_tests.py": "194675b3631cac964cd6acbcaf2183ec59a6bd47d71443a1d405eb082215f6fa",
+    "backend/indicators/tests/test_indicator_overview.py": "76355d38b932af6147be581b6ce03e64e61c759c6e84a9f57ffe659128c0b660",
+    "backend/indicators/urls.py": "2123c786ecf107203c0cbee9198b76cb5c80ad4fe2521023e1be5e6a2df7420c",
+    "docs/AI_INDONESIA_OVERVIEW_PLAN.md": "0188b4bf6ecef665f822d21cd5a5ac45939aafe8cb202e53640f9a4f75ce2dce",
+    "frontend/package.json": "d630850106af4aad9d205a1880c67099ec5642145ef530bcf81a38f84014e3e7",
+    "frontend/src/features/admin/AdminIndicatorAIPanel.tsx": "03fad15f61adba0cb36380f97515ebe97c147fb8be7ed1557b351afd79aa8157",
+    "frontend/src/features/admin/indicatorReviewState.ts": "b04394a261706f6bc6e7d0eca7330b8a7f7e93179e30bbca898721396cf455d3",
+    "frontend/src/features/dashboard/Dashboard.tsx": "3989234f49e917f966b47d00d9ec785503df4d511946ecbb20862815b430ceed",
+    "frontend/src/features/dashboard/IndonesiaOverview.tsx": "85a88de71a5b4ccb7cda33e7f8b537ef33a1b71abf6022a62aad356219ab9eb9",
+    "frontend/src/features/dashboard/OverviewData.tsx": "f9f2e6b276a0cb41312a8349208fd8c4114e42e61eebb4df60447a7d8a03d35e",
+    "frontend/src/features/dashboard/indicator-ai.css": "ebc7a7818a28c8c566fed7c38e76b580d0edd4ac791520d782d2998db6fadb50",
+    "frontend/src/features/dashboard/indicatorAIClient.ts": "c6b7c8029693a397f039b69f41046e6636ed8c4566ead2b38ff02a2e98a780a4",
+    "frontend/src/features/dashboard/model.ts": "0cde6af1094ff5c75bd62fda0637447d1c115e87667937951604fa84fed9f7d8",
+    "frontend/tests/indonesia-overview.test.mjs": "3bf318655daecfa6a478adedf4c88e602afea6539c9276f7d1dd0a6e8d1ad86a",
+    "frontend/tests/indicator-ai-integration.browser.mjs": "7e291219115c4124d401c2f7bb2779064b6634ea3d7571cbe88dc1f04d0da0ae"
+  },
+  "remaining": [
+    "production_deployment_and_migration_0029_not_verified",
+    "real_Gemini_quality_and_layperson_comprehension_not_evaluated",
+    "production_quota_provider_model_unchanged",
+    "PostgreSQL_concurrency_not_exercised"
+  ]
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { formatDecimal } from '../indicators/data'
 import { names } from '../dashboard/model'
+import { OverviewData } from '../dashboard/OverviewData'
 import { getIndicatorAIQueue, getIndicatorAIDetail, recordIndicatorAIReview, validIndicatorExpert, IndicatorAIError, type IndicatorAdminItem, type IndicatorReviewInput } from '../dashboard/indicatorAIClient'
 import { loadIndicatorReview, saveIndicatorReview, clearIndicatorReview, matchesIndicatorDecision, type IndicatorReviewMarker } from './indicatorReviewState'
 import '../dashboard/indicator-ai.css'
@@ -79,7 +80,7 @@ export function AdminIndicatorAIPanel({ onUnsettledChange }: { onUnsettledChange
     setStorageError(state.error); setPending(state.pending)
   }
   return <section className="admin-engine-ai indicator-ai-admin" aria-labelledby="indicator-ai-admin-title">
-    <h2 id="indicator-ai-admin-title">Tinjauan ahli — enam indikator</h2>
+    <h2 id="indicator-ai-admin-title">Tinjauan ahli — indikator dan rangkuman Indonesia</h2>
     <p>Penjelasan valid sudah dapat dibaca publik dengan disclaimer. Catat tinjauan yang benar-benar diberikan ahli; tindakan ini bukan syarat publikasi awal dan tidak mengubah angka.</p>
     {storageError && <div role="alert"><p>{storageError}</p><button type="button" onClick={checkStorage}>Periksa penyimpanan tinjauan indikator</button></div>}
     {pending && <div role="status"><p>Keputusan untuk {names[pending.indicatorCode]} · {pending.period} belum dipastikan. Jangan mengirim ulang.</p>
@@ -95,12 +96,13 @@ export function AdminIndicatorAIPanel({ onUnsettledChange }: { onUnsettledChange
     {!loadError && !items.length && <p>Belum ada penjelasan indikator yang siap ditinjau.</p>}
     {items.map(row => <article key={row.id} className="admin-engine-ai__item">
       <h3>{names[row.indicatorCode]} · {row.period}</h3>
-      <p>{formatDecimal(row.binding.value)} {row.binding.unit} · Sumber {row.binding.sourceId} · {row.binding.dataType} · {row.binding.frequency}</p>
+      {'value' in row.binding && <p>{formatDecimal(row.binding.value)} {row.binding.unit} · Sumber {row.binding.sourceId} · {row.binding.dataType} · {row.binding.frequency}</p>}
       <p>{row.expertReview ? `Tinjauan dicatat untuk ${row.expertReview.expertName} · ${row.expertReview.reviewedOn}.` : 'Belum ditinjau ahli ekonomi.'}</p>
-      <details><summary>Konteks data dan sumber yang ditinjau</summary><dl>
+      {row.overviewContext && <OverviewData context={row.overviewContext}/>}
+      {'value' in row.binding && <details><summary>Konteks data dan sumber yang ditinjau</summary><dl>
         <dt>Tanggal observasi</dt><dd>{row.binding.observationDate}</dd><dt>Periode</dt><dd>{row.period}</dd>
         <dt>Tanggal rilis</dt><dd>{row.binding.publicationDate ?? 'Belum tersedia'}</dd><dt>Pengambilan sumber</dt><dd>{row.binding.retrievedAt ?? 'Belum tersedia'}</dd>
-      </dl><p>Publikasi sumber bukan verifikasi independen. Tinjauan ini terikat identitas isi dan data yang tersimpan.</p></details>
+      </dl><p>Publikasi sumber bukan verifikasi independen. Tinjauan ini terikat identitas isi dan data yang tersimpan.</p></details>}
       {row.narrative && <div className="indicator-ai__text"><h4>Ringkasan</h4><p>{row.narrative.summary}</p><h4>Arti angka</h4><p>{row.narrative.meaning}</p><h4>Potensi dampak</h4><p>{row.narrative.impact}</p><h4>Batas kesimpulan</h4><p>{row.narrative.limitations}</p></div>}
       <IndicatorReviewForm key={`${row.id}:${row.contentDigest}`} row={row} disabled={busy || locked} onDecide={decide}/>
     </article>)}

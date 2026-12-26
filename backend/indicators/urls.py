@@ -68,6 +68,7 @@ urlpatterns = [
     path("economic-engine/gdp/", economic_engine_views.gdp_shares, name="economic-engine-gdp"),
     path("public-engine-ai/requests/", public_engine_ai_views.public_request, name="public-engine-ai-request"),
     path("public-indicator-ai/requests/", public_indicator_ai_views.public_request, name="public-indicator-ai-request"),
+    path("public-indicator-ai/overview/", public_indicator_ai_views.public_overview_context, name="public-indicator-ai-overview"),
     path("public-indicator-ai/requests/<uuid:request_key>/", public_indicator_ai_views.public_result, name="public-indicator-ai-result"),
     path("admin/indicator-ai/", public_indicator_ai_views.admin_queue, name="admin-indicator-ai-queue"),
     path("admin/indicator-ai/<int:request_id>/", public_indicator_ai_views.admin_detail, name="admin-indicator-ai-detail"),

@@ -13,13 +13,14 @@ const scratch = process.env.HERMES_TEST_SCRATCH, python = process.env.DEKSI_TEST
 const chromePath = process.env.CHROME_BIN || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 assert(scratch && path.isAbsolute(scratch) && python && existsSync(python) && existsSync(chromePath))
 const frontend = fileURLToPath(new URL('../', import.meta.url)), project = path.dirname(frontend)
-const owned = await mkdtemp(path.join(scratch, 'deksi-six-integrated-')), profile = path.join(owned, 'profile')
+const overviewMode = process.argv.includes('--overview')
+const owned = await mkdtemp(path.join(scratch, overviewMode?'deksi-overview-integrated-':'deksi-six-integrated-')), profile = path.join(owned, 'profile')
 const password = randomBytes(32).toString('hex'), codes = ['pdb','inflasi','fiskal','investasi','birate','tpt']
 const checks = [], errors = [], external = [], apiFailures = []
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 let backend, chrome, vite, ws, send, counts, passed = false, dropReview = false, reviewPosts = 0, diagnostics = ''
 try {
-  backend = spawn(python, ['-B', path.join(project, 'backend/indicators/tests/indicator_ai_browser_server.py'), '--scratch', scratch, '--state-dir', owned], {
+  backend = spawn(python, ['-B', path.join(project, 'backend/indicators/tests/indicator_ai_browser_server.py'), '--scratch', scratch, '--state-dir', owned, ...(overviewMode?['--overview-test']:[])], {
     cwd: project, env: { ...process.env, DEKSI_INDICATOR_BROWSER_PASSWORD: password }, stdio: ['ignore','pipe','pipe'],
   })
   backend.stdout.on('data', d => { diagnostics += d.toString() }); backend.stderr.on('data', d => { diagnostics += d.toString() })
@@ -84,6 +85,7 @@ try {
   await wait(`document.querySelectorAll('article[data-indicator] .indicator-ai button').length===6`)
   assert.equal((await fixture('/__indicator_qa/state')).requests,0)
   checks.push('Actual Dashboard mounts six accessible buttons without requests, quota reservation or inference')
+  if(!overviewMode){
   for(const code of codes){
     if(code==='pdb'){
       await js(`(()=>{const b=document.querySelector('article[data-indicator="pdb"] .indicator-ai button');b.scrollIntoView({block:'center',behavior:'instant'});b.focus();if(document.activeElement!==b||!document.hasFocus())throw Error('Keyboard target lacks focus')})()`)
@@ -126,7 +128,7 @@ try {
   }
   checks.push('Empty year disables all six buttons without requests; full dashboard has no horizontal overflow at three widths')
   await send('Page.navigate',{url:origin+'/__qa/admin'})
-  await wait('document.body.innerText.includes("Tinjauan ahli — enam indikator")')
+  await wait('document.body.innerText.includes("Tinjauan ahli — indikator dan rangkuman Indonesia")')
   assert.equal(await js(`(async()=>{const c=await(await fetch('/api/auth/csrf/')).json();return(await fetch('/api/auth/login/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':c.csrfToken},body:JSON.stringify({identifier:'six-synthetic-reviewer',password:${JSON.stringify(password)}})})).status})()`),200)
   await send('Page.reload');await wait(`document.querySelectorAll('input[type="checkbox"]').length>=6`)
   const fill=async(label,value)=>js(`(()=>{const e=document.querySelector(${JSON.stringify('input[aria-label='+JSON.stringify(label)+']')});if(!e)throw Error('Input absent');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))})()`)
@@ -155,6 +157,65 @@ try {
   assert(!await js(`${textFor('pdb')}.includes('SYNTHETIC QA:')`));assert(!await js(`${textFor('pdb')}.includes('Ekonom Sintetis QA')`))
   counts=await fixture('/__indicator_qa/state');assert.equal(counts.reviews,2);assert.equal(counts.providerPosts,7);assert.equal(counts.quotaReservations,7)
   checks.push('Withdrawal hides prose and expert badge, retains both audit entries, and never generates again')
+  }else{
+    const overallText=`document.getElementById('indonesia-overview').innerText`
+    const context=await js(`fetch('/api/public-indicator-ai/overview/').then(r=>r.json())`)
+    assert(context.available);assert.equal(context.entries.filter(x=>x.available).length,6)
+    assert.equal(context.metrics.filter(x=>x.available).length,2)
+    assert.equal(Number(context.metrics.find(x=>x.id==='pmtb_share').value),30)
+    assert.equal(Number(context.metrics.find(x=>x.id==='household_consumption_share').value),50)
+    assert(context.metrics.filter(x=>x.id.startsWith('goods_')).every(x=>!x.available&&x.value===null))
+    assert.equal((await fixture('/__indicator_qa/state')).quotaReservations,0)
+    checks.push('Read-only overview context includes six qualified measurements and two deterministic GDP shares, omitting provisional trade values')
+    await fixture('/__indicator_qa/change-engine','POST')
+    const conflict=await js(`(async()=>{const c=await(await fetch('/api/auth/csrf/')).json();return(await fetch('/api/public-indicator-ai/requests/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':c.csrfToken},body:JSON.stringify({requestKey:crypto.randomUUID(),indicatorCode:'overview',binding:${JSON.stringify(context.binding)}})})).status})()`)
+    assert.equal(conflict,409);assert.equal((await fixture('/__indicator_qa/state')).quotaReservations,0)
+    await fixture('/__indicator_qa/restore-engine','POST')
+    checks.push('Changing one qualified engine input rejects an old aggregate binding before quota or generation')
+    await click('#indonesia-overview button','Jelaskan ekonomi Indonesia');await wait(`${overallText}.includes('Rangkuman menunggu antrean')`)
+    counts=await fixture('/__indicator_qa/state');assert.equal(counts.requests,1);assert.equal(counts.providerPosts,0)
+    assert.equal((await fixture('/__indicator_qa/process','POST')).status,'ready')
+    await click('#indonesia-overview button','Periksa status rangkuman');await wait(`${overallText}.includes('SYNTHETIC QA:')`)
+    assert(await js(`${overallText}.includes('belum ditinjau ahli ekonomi')`))
+    await click('#indonesia-overview summary','Data dan periode yang digunakan')
+    assert(await js(`${overallText}.includes('Q1 2025')&&${overallText}.includes('Maret 2025')&&${overallText}.includes('Februari 2025')`))
+    counts=await fixture('/__indicator_qa/state');assert.deepEqual(counts.providerKinds,['overview']);assert.equal(counts.quotaReservations,1)
+    checks.push('One click produces one aggregate request/completion, not six calls; ready prose and mixed-period evidence are public before review')
+    for(const width of [390,720,1280]){await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});await delay(100);assert(await js('document.documentElement.scrollWidth<=innerWidth+1'),`overview overflow ${width}`)}
+    await fixture('/__indicator_qa/change-engine','POST');await click('#indonesia-overview button','Periksa status rangkuman')
+    await wait(`${overallText}.includes('Rangkuman lama disembunyikan')`);assert(!await js(`${overallText}.includes('SYNTHETIC QA:')`))
+    await fixture('/__indicator_qa/restore-engine','POST');await click('#indonesia-overview button','Periksa status rangkuman');await wait(`${overallText}.includes('SYNTHETIC QA:')`)
+    checks.push('Bound derived-input changes hide stale summary without regeneration; expanded evidence is responsive at three widths')
+    await fixture('/__indicator_qa/pending-fiskal','POST');await click('#indonesia-overview button','Muat ulang data rangkuman')
+    const partial=await js(`fetch('/api/public-indicator-ai/overview/').then(r=>r.json())`)
+    assert.equal(partial.entries.find(x=>x.code==='fiskal').available,false);assert.equal(partial.entries.find(x=>x.code==='fiskal').value,null)
+    await click('#indonesia-overview button','Buat atau baca rangkuman data ini');await wait(`${overallText}.includes('Rangkuman menunggu antrean')`)
+    assert.equal((await fixture('/__indicator_qa/process','POST')).status,'ready')
+    await click('#indonesia-overview button','Periksa status rangkuman');await wait(`${overallText}.includes('SYNTHETIC QA:')`)
+    await fixture('/__indicator_qa/pending-all','POST');await click('#indonesia-overview button','Muat ulang data rangkuman')
+    await wait(`!document.querySelector('#indonesia-overview > button').disabled`)
+    await click('#indonesia-overview button','Jelaskan ekonomi Indonesia');await wait(`${overallText}.includes('Belum ada data yang memenuhi syarat')`)
+    counts=await fixture('/__indicator_qa/state');assert.equal(counts.requests,2);assert.equal(counts.providerPosts,2);assert.equal(counts.quotaReservations,2)
+    checks.push('Partial data stays explicit and generates only for the available subset; completely empty data cannot reserve or generate')
+    await fixture('/__indicator_qa/restore-all','POST')
+    await send('Page.navigate',{url:origin+'/__qa/admin'});await wait('document.body.innerText.includes("Tinjauan ahli — indikator dan rangkuman Indonesia")')
+    assert.equal(await js(`(async()=>{const c=await(await fetch('/api/auth/csrf/')).json();return(await fetch('/api/auth/login/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':c.csrfToken},body:JSON.stringify({identifier:'six-synthetic-reviewer',password:${JSON.stringify(password)}})})).status})()`),200)
+    await send('Page.reload');await wait('document.body.innerText.includes("Ekonomi Indonesia")&&document.querySelector("input[type=checkbox]")')
+    const fill=async(prefix,value)=>js(`(()=>{const e=[...document.querySelectorAll('input')].find(x=>x.getAttribute('aria-label')?.startsWith(${JSON.stringify(prefix)}));if(!e)throw Error('Input absent');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    await fill('Nama ahli ekonomi','Ekonom Sintetis Overview');await fill('Tanggal tinjauan ahli','2025-04-02');await click('input[type=checkbox]')
+    await click('button','Catat tinjauan ahli indikator');await wait('document.body.innerText.includes("Tinjauan ahli tercatat untuk Ekonomi Indonesia")')
+    await send('Page.navigate',{url:origin+'/__qa'});await wait('document.getElementById("indonesia-overview")')
+    await click('#indonesia-overview button','Jelaskan ekonomi Indonesia');await wait(`${overallText}.includes('Ekonom Sintetis Overview')`)
+    counts=await fixture('/__indicator_qa/state');assert.equal(counts.requests,2);assert.equal(counts.reviews,1);assert.equal(counts.quotaReservations,2)
+    checks.push('Aggregate review retains exact expert/text/data binding; another reader reuses the saved result without another completion')
+    await send('Page.navigate',{url:origin+'/__qa/admin'});await wait('document.body.innerText.includes("Ekonom Sintetis Overview")')
+    await click('button','Tarik penjelasan indikator dari publik');await wait('document.body.innerText.includes("Penarikan penjelasan tercatat")')
+    await send('Page.navigate',{url:origin+'/__qa'});await wait('document.getElementById("indonesia-overview")')
+    await click('#indonesia-overview button','Jelaskan ekonomi Indonesia');await wait(`${overallText}.includes('Rangkuman ditarik dari publik')`)
+    assert(!await js(`${overallText}.includes('SYNTHETIC QA:')`));assert(!await js(`${overallText}.includes('Ekonom Sintetis Overview')`))
+    counts=await fixture('/__indicator_qa/state');assert.equal(counts.reviews,2);assert.equal(counts.providerPosts,2);assert.equal(counts.requests,2)
+    checks.push('Withdrawing national summary hides prose/badge and preserves both audits without inference replay')
+  }
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(apiFailures,[])
   assert(counts.observationsUnchanged&&counts.originalRawUnchanged);passed=true
   console.log(JSON.stringify({passed,checks,checkCount:checks.length,counts,realProviderCalls:0}))

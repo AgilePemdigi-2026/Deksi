@@ -2,7 +2,7 @@ import { validDate } from '../indicators/data'
 import type { HistoryPoint, SourceReading } from '../indicators/types'
 
 export const codes=['pdb','inflasi','fiskal','investasi','birate','tpt'] as const
-export const names: Record<string,string>={pdb:'PDB',inflasi:'Inflasi',fiskal:'Fiskal',investasi:'Investasi',birate:'BI-Rate',tpt:'Pengangguran'}
+export const names: Record<string,string>={pdb:'PDB',inflasi:'Inflasi',fiskal:'Fiskal',investasi:'Investasi',birate:'BI-Rate',tpt:'Pengangguran',overview:'Ekonomi Indonesia'}
 export function indicatorCode(value: string) {return ({apbn:'fiskal','bi-rate':'birate'} as Record<string,string>)[value]??value}
 export function visibleHistory(history: HistoryPoint[], year: string, range: string): HistoryPoint[] {
   const rowYear=(row:HistoryPoint)=>row.observationDate&&validDate(row.observationDate)?Number(row.observationDate.slice(0,4)):row.year

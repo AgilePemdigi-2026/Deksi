@@ -36,6 +36,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--scratch', required=True, type=Path)
     parser.add_argument('--state-dir', required=True, type=Path)
+    parser.add_argument('--overview-test', action='store_true', help='Add qualified synthetic GDP components for overview tests only')
     args = parser.parse_args()
     scratch, state = args.scratch.resolve(), args.state_dir.resolve()
     if state == scratch or not state.is_relative_to(scratch):
@@ -91,6 +92,21 @@ def main():
                             validation_status='published', reviewed_by=user, reviewed_at=timezone.now(), raw_file=raw)
                         rows[(code, year)] = row
                         originals[row.pk] = (row.value, row.raw_file_id)
+                def gdp_raw(source, code, value):
+                    component = {'pdb_nominal':800, 'pmtb_nominal':400, 'konsumsi_rumah_tangga':100}[code]
+                    body = {'kind':'bps_selected_datacontent_excerpt','var_id':1955,'vervar':component,'turvar':0,
+                        'th_id':7,'year':2025,'turth_id':31,'datacontent':{f'{component}19550731':str(value)}}
+                    return save_raw(source, json.dumps(body).encode(), 'synthetic-gdp-excerpt.json')[0]
+                if args.overview_test:
+                    source = Source.objects.get(source_id='BPS')
+                    for code, value in (('pdb_nominal','1000'),('pmtb_nominal','300'),('konsumsi_rumah_tangga','500')):
+                        indicator, _ = Indicator.objects.get_or_create(code=code, defaults={'name':code,'category':'Synthetic QA','unit':'Rp miliar'})
+                        raw = gdp_raw(source, code, value)
+                        row = Observation.objects.create(indicator=indicator, source=source, raw_file=raw, value=Decimal(value),
+                            observation_date=date(2025,3,31), period_label='Q1 2025', frequency='quarterly', data_type='level',
+                            unit='Rp miliar', validation_status='published', reviewed_by=user, reviewed_at=timezone.now())
+                        rows[(code,2025)] = row
+                        originals[row.pk] = (row.value, row.raw_file_id)
                 def fingerprint():
                     return json.dumps(list(Observation.objects.order_by('pk').values('pk', 'value', 'source_id', 'raw_file_id', 'observation_date', 'frequency', 'data_type', 'unit', 'period_label', 'reviewed_by_id', 'reviewed_at', 'validation_status')), default=str, sort_keys=True)
                 initial_fingerprint = fingerprint()
@@ -106,7 +122,7 @@ def main():
                     if route == '/__indicator_qa/state' and method == 'GET':
                         return reply(start_response, {'synthetic': True, 'realProviderCalls': 0, 'providerPosts': len(ai_calls),
                             'requests': PublicIndicatorAIRequest.objects.count(), 'reviews': PublicIndicatorAIReview.objects.count(),
-                            'quotaReservations': sum(PublicEngineAIDailyUsage.objects.values_list('count', flat=True)),
+                            'quotaReservations': sum(PublicEngineAIDailyUsage.objects.values_list('count', flat=True)), 'providerKinds':list(ai_calls),
                             'observationsUnchanged': initial_fingerprint == fingerprint(),
                             'originalRawUnchanged': all(Path(p).exists() and hashlib.sha256(Path(p).read_bytes()).hexdigest() == h for p, h in raw_hashes.items()),
                             'requestStates': list(PublicIndicatorAIRequest.objects.order_by('id').values('id', 'indicator_code', 'status', 'period', 'binding'))})
@@ -135,6 +151,22 @@ def main():
                             row.value, row.raw_file_id = originals[row.pk]
                         row.save(update_fields=['value', 'raw_file'])
                         return reply(start_response, {'synthetic': True})
+                    if args.overview_test and route in ('/__indicator_qa/change-engine','/__indicator_qa/restore-engine') and method == 'POST':
+                        row = rows[('pmtb_nominal',2025)]
+                        row.refresh_from_db()
+                        if route.endswith('/change-engine'):
+                            row.value = originals[row.pk][0] + Decimal('1')
+                            row.raw_file = gdp_raw(row.source, 'pmtb_nominal', row.value)
+                        else:
+                            row.value, row.raw_file_id = originals[row.pk]
+                        row.save(update_fields=['value','raw_file'])
+                        return reply(start_response, {'synthetic':True})
+                    if args.overview_test and route in ('/__indicator_qa/pending-fiskal','/__indicator_qa/pending-all','/__indicator_qa/restore-all') and method == 'POST':
+                        selected = Observation.objects.filter(pk__in=originals)
+                        if route.endswith('/pending-fiskal'):
+                            selected = selected.filter(indicator__code='fiskal')
+                        selected.update(validation_status='published' if route.endswith('/restore-all') else 'pending')
+                        return reply(start_response, {'synthetic':True})
                     return application(environ, start_response)
                 with make_server('127.0.0.1', 0, app, server_class=FixtureServer, handler_class=QuietHandler) as server:
                     server.timeout = .2
